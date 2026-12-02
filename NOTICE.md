@@ -2,7 +2,7 @@
 
 ## Code shared with MikanXR
 
-The logger, the thread helpers, the path, string and OS helpers, the USB id parser, the video device interfaces and the Media Foundation capture backend are not in this repository. The build fetches them from MikanCommon (https://github.com/MikanXR/MikanCommon) at a pinned commit and compiles them into the exe, and MikanXR compiles the same files. They began as copies of MikanXR sources under `src/Utility`, `src/Video/Interfaces` and `src/Video/WMF`. MikanCommon's `NOTICE.md` carries their origins, including the device enumeration adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles.
+The logger, the thread helpers, the path, string and OS helpers, the USB id parser, the GLM math helpers, the video device interfaces and the Media Foundation capture backend are not in this repository. The build fetches them from MikanCommon (https://github.com/MikanXR/MikanCommon) at a pinned commit and compiles them into the exe, and MikanXR compiles the same files. They began as copies of MikanXR sources under `src/Utility`, `src/Math`, `src/Video/Interfaces` and `src/Video/WMF`. MikanCommon's `NOTICE.md` carries their origins, including the device enumeration adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles.
 
 ## Code copied from MikanXR
 
@@ -14,7 +14,6 @@ linked, so this app builds standalone.
 |---|---|
 | `src/App/FrameTimer.*` | `src/Editor/AppCore/` (verbatim) |
 | `src/App/LocalizationManager.*` | API shape modeled on `src/Editor/Localization/LocalizationManager.*`; storage rewritten from CSV to JSON, UTF-16 path and CDN fetcher dropped, English-fallback behavior added |
-| `src/Math/MathGLM.*`, `MathMikan.*`, `MathUtility.*`, `Transform.h` | `src/Libraries/MikanMath/` |
 | `src/Math/MathTypeConversion.*` | `src/Editor/Math/` (editor-only conversions removed) |
 | `src/Math/MikanMathTypes.h`, `MikanVideoSourceTypes.h` | plain-struct retypes of `src/Libraries/MikanClientAPI/Public/` types (reflection/serialization removed) |
 | `src/Calibration/CameraMath.*` | `src/Editor/Math/` (partial-board charuco fix applied) |

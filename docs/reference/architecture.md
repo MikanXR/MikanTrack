@@ -38,7 +38,7 @@ Tracking data flows `Video` -> `Vision` -> `Tracking` -> `Osc`. `App` orchestrat
 
 - `src/UI`: Dear ImGui panels and wizards, main thread only (see UI below).
 
-- `src/Math`: GLM helpers (`MathGLM`, `MathUtility`, `Transform.h`), `MathTypeConversion`, and plain-struct retypes of MikanXR client types (`MikanMathTypes.h`, `MikanVideoSourceTypes.h`, `MikanCameraTypes.h`).
+- `src/Math`: `MathTypeConversion` and plain-struct retypes of MikanXR client types (`MikanMathTypes.h`, `MikanVideoSourceTypes.h`, `MikanCameraTypes.h`). The GLM helpers (`MathGLM`, `MathUtility`, `Transform.h`) compile in from MikanCommon ([build.md](./build.md)).
 
 - `src/Utility`: what MikanCommon does not supply. `Logger`, `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `ThreadUtils`, `WorkerThread` and `MemoryUtils.h` compile in from MikanCommon ([build.md](./build.md)), and `MikanProfiler.h` hands its capture backend this app's profiler macros. `StreamingSoftware` names a running streaming program from the process list, for the camera video warnings. `Profiler.h` is the instrumented profiler's macros (`MIKAN_PROFILE_SCOPE`, `MIKAN_PROFILE_FRAME`, `MIKAN_PROFILE_PLOT`, `MIKAN_PROFILE_THREAD`, ...), which is all application code names of it, with the OpenGL zones in `src/Render/ProfilerGpu.h`. Both are empty unless the build has `MIKANTRACK_TRACY`. MikanXR's sources use the same macro names, so a file copied from it compiles unmodified.
 

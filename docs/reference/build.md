@@ -72,16 +72,17 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 
 ### Shared sources (MikanCommon)
 
-`CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and four of them are compiled into the exe:
+`CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and five of them are compiled into the exe:
 
 - `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `MemoryUtils.h`
 - `MIKAN_COMMON_COREAPP_SOURCES`: `Logger`, `ThreadUtils`, `WorkerThread`
+- `MIKAN_COMMON_MATH_SOURCES`: `MathUtility`, `MathGLM`, `Transform.h`, compiled against the `thirdparty/glm` submodule
 - `MIKAN_COMMON_VIDEO_SOURCES`: the video device interfaces
 - `MIKAN_COMMON_WMFVIDEO_SOURCES`: the Media Foundation capture backend
 
-The shared files expect the following of this repository, all under `src/Utility` or in `CMakeLists.txt`:
+The shared files expect the following of this repository, under `src/Utility` and `src/Math` or in `CMakeLists.txt`:
 
-- `MikanUtilityExport.h` and `MikanCoreAppExport.h`, which define the export macros empty
+- `MikanUtilityExport.h` and `MikanCoreAppExport.h`, which define the export macros empty, and `MikanMathExport.h` under `src/Math`, which does the same
 - `MikanProfiler.h`, which includes `Profiler.h`
 - the definitions `MIKAN_PROJECTS_FOLDER_NAME` (`MikanTrack`) and `MIKAN_FONT_FOLDER_NAME` (`fonts`)
 
