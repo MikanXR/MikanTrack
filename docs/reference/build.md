@@ -70,6 +70,23 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 - `thirdparty/tracy`: the Tracy profiler, pinned to the `v0.15.0` tag. Only `public/TracyClient.cpp` is compiled, and only with `MIKANTRACK_TRACY` on, which the project generation scripts pass. The viewer under `deps/tracy` is the same version, which the two must be.
 - `thirdparty/tinyfiledialogs`: native file dialogs, vendored directly (two files, not a submodule), compiled into the exe. Needs `comdlg32` and `ole32` in `target_link_libraries`.
 
+### Shared sources (MikanCommon)
+
+`CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and four of them are compiled into the exe:
+
+- `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `MemoryUtils.h`
+- `MIKAN_COMMON_COREAPP_SOURCES`: `Logger`, `ThreadUtils`, `WorkerThread`
+- `MIKAN_COMMON_VIDEO_SOURCES`: the video device interfaces
+- `MIKAN_COMMON_WMFVIDEO_SOURCES`: the Media Foundation capture backend
+
+The shared files expect the following of this repository, all under `src/Utility` or in `CMakeLists.txt`:
+
+- `MikanUtilityExport.h` and `MikanCoreAppExport.h`, which define the export macros empty
+- `MikanProfiler.h`, which includes `Profiler.h`
+- the definitions `MIKAN_PROJECTS_FOLDER_NAME` (`MikanTrack`) and `MIKAN_FONT_FOLDER_NAME` (`fonts`)
+
+The fetch is pinned to a full commit SHA, and taking a MikanCommon change means moving that pin. The fetch needs CMake 3.21 or newer. To build against a local checkout instead, set the `MIKAN_COMMON_DIR` environment variable before running a generation script, which passes `-DFETCHCONTENT_SOURCE_DIR_MIKANCOMMON`. The build tree keeps that cache entry until `cmake -UFETCHCONTENT_SOURCE_DIR_MIKANCOMMON build` clears it. The configure log prints `MikanCommon sources:` with the folder in use. A file under `build/_deps` is changed in the MikanCommon repository, never there.
+
 ---
 
 ## Models (`models/`)
