@@ -62,8 +62,7 @@ Presentation Order
 
 - `src/Math`: GLM helpers (`MathGLM`, `MathUtility`, `Transform.h`), `MathTypeConversion`, and plain-struct retypes of MikanXR client types (`MikanMathTypes.h`, `MikanVideoSourceTypes.h`, `MikanCameraTypes.h`).
 
-- `src/Utility`: `Logger`, `PathUtils`, `StringUtils`, `ThreadUtils`, `WorkerThread`, `MemoryUtils.h`. `src/Utility/easy/profiler.h` is a no-op stub of the easy_profiler macros (`EASY_FUNCTION`, `EASY_BLOCK`, ...) so files copied from MikanXR compile unmodified; there is no easy_profiler in this repo.
-
+- `src/Utility`: `Logger`, `PathUtils`, `StringUtils`, `ThreadUtils`, `WorkerThread`, `MemoryUtils.h`.
 - `src/Tests`: command-line self-tests and headless diagnostic tools, one per file, compiled into the main executable. Each registers itself with `TestRegistry`; `src/main.cpp` routes recognized CLI flags to them (`--list-tests` prints the catalog) and otherwise launches the app. See [debugging.md](./debugging.md).
 
 ---

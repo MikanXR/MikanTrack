@@ -3,7 +3,7 @@
 
 #include "opencv2/opencv.hpp"
 
-#include <easy/profiler.h>
+#include "Profiler.h"
 
 CVVideoFrameProcessor::CVVideoFrameProcessor(const MikanMonoIntrinsics& intrinsics, int width, int height)
 	: m_frameWidth(width)
@@ -45,12 +45,12 @@ void CVVideoFrameProcessor::applyMonoCameraIntrinsics(const MikanMonoIntrinsics&
 
 void CVVideoFrameProcessor::processColorFrame(const cv::Mat& bgrSourceBuffer, cv::Mat& bgrUndistortedOut)
 {
-	EASY_BLOCK("OpenCV Undistort");
+	MIKAN_PROFILE_SCOPE("OpenCV Undistort");
 
 	// Apply the X and Y undistortion maps to create an undistorted 24-BPP image
 	if (!m_bColorUndistortDisabled)
 	{
-		EASY_BLOCK("Color Undistort");
+		MIKAN_PROFILE_SCOPE("Color Undistort");
 
 		cv::remap(bgrSourceBuffer, bgrUndistortedOut, *m_distortionMapX, *m_distortionMapY, cv::INTER_LINEAR,
 				  cv::BORDER_CONSTANT);
@@ -66,30 +66,30 @@ void CVVideoFrameProcessor::processGrayscale(const cv::Mat& bgrSourceBuffer)
 	if (!m_bGrayscaleUndistortDisabled)
 	{
 		{
-			EASY_BLOCK("BGR -> Grayscale");
+			MIKAN_PROFILE_SCOPE("BGR -> Grayscale");
 			cv::cvtColor(bgrSourceBuffer, *m_gsSourceBuffer, cv::COLOR_BGR2GRAY);
 		}
 
 		{
-			EASY_BLOCK("Grayscale Undistort");
+			MIKAN_PROFILE_SCOPE("Grayscale Undistort");
 			cv::remap(*m_gsSourceBuffer, *m_gsUndistortBuffer, *m_distortionMapX, *m_distortionMapY, cv::INTER_LINEAR,
 					  cv::BORDER_CONSTANT);
 		}
 
 		{
-			EASY_BLOCK("Grayscale -> BGR");
+			MIKAN_PROFILE_SCOPE("Grayscale -> BGR");
 			cv::cvtColor(*m_gsUndistortBuffer, *m_bgrGsDisplayBuffer, cv::COLOR_GRAY2BGR);
 		}
 	}
 	else
 	{
 		{
-			EASY_BLOCK("BGR -> Grayscale");
+			MIKAN_PROFILE_SCOPE("BGR -> Grayscale");
 			cv::cvtColor(bgrSourceBuffer, *m_gsSourceBuffer, cv::COLOR_BGR2GRAY);
 		}
 
 		{
-			EASY_BLOCK("Grayscale -> BGR");
+			MIKAN_PROFILE_SCOPE("Grayscale -> BGR");
 			cv::cvtColor(*m_gsSourceBuffer, *m_bgrGsDisplayBuffer, cv::COLOR_GRAY2BGR);
 		}
 	}
