@@ -248,7 +248,7 @@ Worth knowing before relying on a green batch:
 
 - Config and project persistence. `AppConfig`, `ProjectManager`, and `GlobalSettings` round trips are not tested, though the replay test does reconstruct an `AppConfig` from a recording header.
 
-- Assorted library code with no front-camera test: `OneEuroFilter`, most of `src/Math`, `src/Utility` (`PathUtils`, `StringUtils`, `WorkerThread`), and the `UdpSocket` send path to a remote host (`--test-vmc` decodes the bytes the streamer builds, but never puts them on a socket).
+- Assorted library code with no front-camera test: `OneEuroFilter`, most of `src/Math`, the shared MikanCommon utilities (`PathUtils`, `StringUtils`, `WorkerThread`), and the `UdpSocket` send path to a remote host (`--test-vmc` decodes the bytes the streamer builds, but never puts them on a socket).
 
 ---
 

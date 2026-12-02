@@ -22,8 +22,12 @@ for %%I in ("%~dp0..") do set REPO_ROOT_PATH=%%~fI
 IF NOT EXIST "%REPO_ROOT_PATH%\build" mkdir "%REPO_ROOT_PATH%\build"
 :: A local build carries the Tracy profiler client, which records nothing until
 :: a viewer connects. A release build is configured without the option.
+:: MIKAN_COMMON_DIR builds against a local MikanCommon checkout in place of the pinned commit.
+:: The build tree remembers it, so clear it with cmake -UFETCHCONTENT_SOURCE_DIR_MIKANCOMMON.
+set MIKAN_COMMON_OVERRIDE=
+IF DEFINED MIKAN_COMMON_DIR set MIKAN_COMMON_OVERRIDE=-DFETCHCONTENT_SOURCE_DIR_MIKANCOMMON="%MIKAN_COMMON_DIR%"
 pushd "%REPO_ROOT_PATH%\build"
-cmake .. -G "%~1" -A x64 -DMIKANTRACK_TRACY=ON
+cmake .. -G "%~1" -A x64 -DMIKANTRACK_TRACY=ON %MIKAN_COMMON_OVERRIDE%
 IF %ERRORLEVEL% NEQ 0 (
   echo "Error generating project files"
   popd

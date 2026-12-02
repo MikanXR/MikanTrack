@@ -23,6 +23,12 @@ GenerateProjectFiles_X64_VS2022.bat
 
 Configures `build/` with the `Visual Studio 18 2026` generator (producing `build/MikanTrack.slnx`) or the `Visual Studio 17 2022` generator (producing `build/MikanTrack.sln`). A `build/` tree is tied to the generator that first configured it, so switching versions means deleting `build/` first. Rerun after `InitialSetup_x64.bat`, and rerun any time a `.cpp` file is added to an existing `src/<Dir>` (the source list is a configure-time glob).
 
+To build against a local MikanCommon checkout in place of the pinned commit, set `MIKAN_COMMON_DIR` to its folder before running either script ([build.md](./build.md)). The build tree remembers the override. Clear it with:
+
+```
+cmake -UFETCHCONTENT_SOURCE_DIR_MIKANCOMMON build
+```
+
 ---
 
 ## Build

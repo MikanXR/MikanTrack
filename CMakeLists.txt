@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.21)
 
 # C is only for thirdparty/tinyfiledialogs (a single .c file)
 project(MikanTrack VERSION 0.1.1 LANGUAGES C CXX)
@@ -16,6 +16,23 @@ add_compile_definitions(NOMINMAX _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN GLM
 set(ROOT_DIR ${CMAKE_CURRENT_LIST_DIR})
 set(DEPS_DIR ${ROOT_DIR}/deps)
 set(THIRDPARTY_DIR ${ROOT_DIR}/thirdparty)
+
+# ---------------------------------------------------------------- shared sources
+# MikanCommon holds the sources this repo shares with MikanXR: the logger, the
+# path, string and OS helpers, the video device interfaces, and the Media
+# Foundation capture backend. It builds no library. Its file lists are compiled
+# straight into the exe. The pin is a full commit, so a build is reproducible.
+# Setting FETCHCONTENT_SOURCE_DIR_MIKANCOMMON builds against a local checkout
+# in its place, and the status line shows which was used.
+include(FetchContent)
+FetchContent_Declare(
+    MikanCommon
+    GIT_REPOSITORY "https://github.com/MikanXR/MikanCommon"
+    GIT_TAG        "491de05e8fa5c1b28cf6d2bd462f520b62991b45"
+)
+FetchContent_MakeAvailable(MikanCommon)
+include(${mikancommon_SOURCE_DIR}/cmake/MikanCommonSources.cmake)
+message(STATUS "MikanCommon sources: ${mikancommon_SOURCE_DIR}")
 
 # ---------------------------------------------------------------- deps
 # SDL2 (prebuilt)
@@ -158,9 +175,7 @@ file(GLOB APP_SRC          ${ROOT_DIR}/src/App/*.h          ${ROOT_DIR}/src/App/
 file(GLOB AUTOMATION_SRC   ${ROOT_DIR}/src/Automation/*.h   ${ROOT_DIR}/src/Automation/*.cpp)
 file(GLOB UTILITY_SRC      ${ROOT_DIR}/src/Utility/*.h      ${ROOT_DIR}/src/Utility/*.cpp)
 file(GLOB MATH_SRC         ${ROOT_DIR}/src/Math/*.h         ${ROOT_DIR}/src/Math/*.cpp)
-file(GLOB VIDEO_IFACE_SRC  ${ROOT_DIR}/src/Video/Interfaces/*.h)
 file(GLOB VIDEO_SRC        ${ROOT_DIR}/src/Video/*.h        ${ROOT_DIR}/src/Video/*.cpp)
-file(GLOB VIDEO_WMF_SRC    ${ROOT_DIR}/src/Video/WMF/*.h    ${ROOT_DIR}/src/Video/WMF/*.cpp)
 file(GLOB IMU_SRC          ${ROOT_DIR}/src/Imu/*.h          ${ROOT_DIR}/src/Imu/*.cpp)
 file(GLOB IMU_JOYCON_SRC   ${ROOT_DIR}/src/Imu/Joycon/*.h   ${ROOT_DIR}/src/Imu/Joycon/*.cpp)
 file(GLOB CALIBRATION_SRC  ${ROOT_DIR}/src/Calibration/*.h  ${ROOT_DIR}/src/Calibration/*.cpp)
@@ -176,6 +191,13 @@ file(GLOB PIPELINE_SRC     ${ROOT_DIR}/src/Pipeline/*.h     ${ROOT_DIR}/src/Pipe
 file(GLOB UI_SRC           ${ROOT_DIR}/src/UI/*.h           ${ROOT_DIR}/src/UI/*.cpp)
 file(GLOB TESTS_SRC        ${ROOT_DIR}/src/Tests/*.h        ${ROOT_DIR}/src/Tests/*.cpp)
 
+set(MIKAN_COMMON_SRC
+    ${MIKAN_COMMON_UTILITY_SOURCES}
+    ${MIKAN_COMMON_COREAPP_SOURCES}
+    ${MIKAN_COMMON_VIDEO_SOURCES}
+    ${MIKAN_COMMON_WMFVIDEO_SOURCES}
+)
+
 add_executable(MikanTrack WIN32
     ${ROOT_DIR}/src/main.cpp
     ${WINAPP_RESOURCES_RC}
@@ -183,9 +205,8 @@ add_executable(MikanTrack WIN32
     ${AUTOMATION_SRC}
     ${UTILITY_SRC}
     ${MATH_SRC}
-    ${VIDEO_IFACE_SRC}
+    ${MIKAN_COMMON_SRC}
     ${VIDEO_SRC}
-    ${VIDEO_WMF_SRC}
     ${IMU_SRC}
     ${IMU_JOYCON_SRC}
     ${CALIBRATION_SRC}
@@ -208,10 +229,11 @@ add_executable(MikanTrack WIN32
 )
 
 source_group(TREE ${ROOT_DIR}/src PREFIX "src" FILES
-    ${APP_SRC} ${AUTOMATION_SRC} ${UTILITY_SRC} ${MATH_SRC} ${VIDEO_IFACE_SRC} ${VIDEO_SRC}
-    ${VIDEO_WMF_SRC} ${IMU_SRC} ${IMU_JOYCON_SRC}
+    ${APP_SRC} ${AUTOMATION_SRC} ${UTILITY_SRC} ${MATH_SRC} ${VIDEO_SRC}
+    ${IMU_SRC} ${IMU_JOYCON_SRC}
     ${CALIBRATION_SRC} ${VISION_SRC} ${TRACKING_SRC}
     ${OSC_SRC} ${FACE_SRC} ${FACEEXPR_SRC} ${AUDIO_SRC} ${AVATAR_SRC} ${RENDER_SRC} ${PIPELINE_SRC} ${UI_SRC} ${TESTS_SRC} ${ROOT_DIR}/src/main.cpp)
+source_group(TREE ${MIKAN_COMMON_ROOT_DIR}/src PREFIX "MikanCommon" FILES ${MIKAN_COMMON_SRC})
 source_group("thirdparty\\imgui" FILES ${IMGUI_SOURCES})
 source_group("thirdparty\\implot" FILES ${IMPLOT_SOURCES})
 source_group("thirdparty\\ImGuizmo" FILES ${IMGUIZMO_SOURCES})
@@ -225,8 +247,10 @@ target_include_directories(MikanTrack PRIVATE
     ${ROOT_DIR}/src/Utility
     ${ROOT_DIR}/src/Math
     ${ROOT_DIR}/src/Video
-    ${ROOT_DIR}/src/Video/Interfaces
-    ${ROOT_DIR}/src/Video/WMF
+    ${MIKAN_COMMON_UTILITY_INCLUDE_DIR}
+    ${MIKAN_COMMON_COREAPP_INCLUDE_DIR}
+    ${MIKAN_COMMON_VIDEO_INCLUDE_DIR}
+    ${MIKAN_COMMON_WMFVIDEO_INCLUDE_DIR}
     ${ROOT_DIR}/src/Imu
     ${ROOT_DIR}/src/Imu/Joycon
     ${ROOT_DIR}/src/Calibration
@@ -276,6 +300,12 @@ target_link_libraries(MikanTrack PRIVATE
 
 # ImGui GL loader: use GLEW (already linked) instead of the built-in loader
 target_compile_definitions(MikanTrack PRIVATE IMGUI_IMPL_OPENGL_LOADER_GLEW GLEW_NO_GLU)
+
+# The two folder names the shared PathUtils leaves to the application: the
+# projects folder under Documents and the font folder under resources
+target_compile_definitions(MikanTrack PRIVATE
+    MIKAN_PROJECTS_FOLDER_NAME="MikanTrack"
+    MIKAN_FONT_FOLDER_NAME="fonts")
 
 if(MIKANTRACK_TRACY)
     target_compile_definitions(MikanTrack PRIVATE

@@ -1,6 +1,7 @@
 #include "PatternExport.h"
 #include "CalibrationPatternFinder_Chessboard.h"
 #include "Logger.h"
+#include "OSUtils.h"
 #include "PathUtils.h"
 #include <functional>
 #include "opencv2/opencv.hpp"
@@ -32,7 +33,7 @@ std::filesystem::path openExportedPattern(const std::string& fileName,
 	}
 	// Failing to open is not fatal (the file is written either way), but it
 	// must not be silent - that reads as "the button did nothing"
-	if (!PathUtils::openFileWithDefaultApplication(exportPath))
+	if (!OSUtils::openFileWithDefaultApplication(exportPath))
 	{
 		MIKAN_LOG_WARNING("openExportedPattern")
 			<< "Pattern written but the system viewer would not open it - print it from "

@@ -1,5 +1,9 @@
 # Third-party and borrowed code
 
+## Code shared with MikanXR
+
+The logger, the thread helpers, the path, string and OS helpers, the USB id parser, the video device interfaces and the Media Foundation capture backend are not in this repository. The build fetches them from MikanCommon (https://github.com/MikanXR/MikanCommon) at a pinned commit and compiles them into the exe, and MikanXR compiles the same files. They began as copies of MikanXR sources under `src/Utility`, `src/Video/Interfaces` and `src/Video/WMF`. MikanCommon's `NOTICE.md` carries their origins, including the device enumeration adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles.
+
 ## Code copied from MikanXR
 
 The following sources were copied (and locally adapted) from the MikanXR
@@ -8,10 +12,6 @@ linked, so this app builds standalone.
 
 | File(s) here | MikanXR origin |
 |---|---|
-| `src/Video/Interfaces/IVideoDevice.h`, `IUsbVideoDevice.h`, `IUsbVideoDeviceManager.h` | `src/Libraries/MikanCoreApp/Public/` (verbatim) |
-| `src/Video/WMF/*` | `src/Plugins/MikanWMFVideo/Private/` (module scaffolding removed; capture engine, device enumeration, and vendor-MFT workarounds preserved). Device enumeration originally adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles — see file headers. |
-| `src/Utility/Logger.*`, `WorkerThread.*`, `ThreadUtils.*` | `src/Libraries/MikanCoreApp/` |
-| `src/Utility/PathUtils.*`, `StringUtils.*`, `MemoryUtils.h` | `src/Libraries/MikanUtility/` |
 | `src/App/FrameTimer.*` | `src/Editor/AppCore/` (verbatim) |
 | `src/App/LocalizationManager.*` | API shape modeled on `src/Editor/Localization/LocalizationManager.*`; storage rewritten from CSV to JSON, UTF-16 path and CDN fetcher dropped, English-fallback behavior added |
 | `src/Math/MathGLM.*`, `MathMikan.*`, `MathUtility.*`, `Transform.h` | `src/Libraries/MikanMath/` |
