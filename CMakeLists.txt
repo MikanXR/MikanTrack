@@ -19,8 +19,8 @@ set(THIRDPARTY_DIR ${ROOT_DIR}/thirdparty)
 
 # ---------------------------------------------------------------- shared sources
 # MikanCommon holds the sources this repo shares with MikanXR: the logger, the
-# path, string and OS helpers, the video device interfaces, and the Media
-# Foundation capture backend. It builds no library. Its file lists are compiled
+# path, string and OS helpers, the GLM math helpers, the video device
+# interfaces, and the Media Foundation capture backend. It builds no library. Its file lists are compiled
 # straight into the exe. The pin is a full commit, so a build is reproducible.
 # Setting FETCHCONTENT_SOURCE_DIR_MIKANCOMMON builds against a local checkout
 # in its place, and the status line shows which was used.
@@ -28,7 +28,7 @@ include(FetchContent)
 FetchContent_Declare(
     MikanCommon
     GIT_REPOSITORY "https://github.com/MikanXR/MikanCommon"
-    GIT_TAG        "491de05e8fa5c1b28cf6d2bd462f520b62991b45"
+    GIT_TAG        "1d709f03a78b63894e6c39c6cfd49a816e5eede0"
 )
 FetchContent_MakeAvailable(MikanCommon)
 include(${mikancommon_SOURCE_DIR}/cmake/MikanCommonSources.cmake)
@@ -194,6 +194,7 @@ file(GLOB TESTS_SRC        ${ROOT_DIR}/src/Tests/*.h        ${ROOT_DIR}/src/Test
 set(MIKAN_COMMON_SRC
     ${MIKAN_COMMON_UTILITY_SOURCES}
     ${MIKAN_COMMON_COREAPP_SOURCES}
+    ${MIKAN_COMMON_MATH_SOURCES}
     ${MIKAN_COMMON_VIDEO_SOURCES}
     ${MIKAN_COMMON_WMFVIDEO_SOURCES}
 )
@@ -249,6 +250,7 @@ target_include_directories(MikanTrack PRIVATE
     ${ROOT_DIR}/src/Video
     ${MIKAN_COMMON_UTILITY_INCLUDE_DIR}
     ${MIKAN_COMMON_COREAPP_INCLUDE_DIR}
+    ${MIKAN_COMMON_MATH_INCLUDE_DIR}
     ${MIKAN_COMMON_VIDEO_INCLUDE_DIR}
     ${MIKAN_COMMON_WMFVIDEO_INCLUDE_DIR}
     ${ROOT_DIR}/src/Imu
