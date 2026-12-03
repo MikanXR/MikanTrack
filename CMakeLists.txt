@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.22)
 
 # C is only for thirdparty/tinyfiledialogs (a single .c file)
 project(MikanTrack VERSION 0.1.1 LANGUAGES C CXX)
@@ -19,7 +19,7 @@ set(THIRDPARTY_DIR ${ROOT_DIR}/thirdparty)
 
 # ---------------------------------------------------------------- shared sources
 # MikanCommon holds the sources this repo shares with MikanXR: the logger, the
-# path, string and OS helpers, the profiler macros, the GLM math helpers, the frame timer, the automation socket and protocol, the video device
+# path, string and OS helpers, the profiler macros, the GLM math helpers, the frame timer, the automation socket and protocol, the OpenCV type converters, the video device
 # interfaces, and the Media Foundation capture backend. It builds no library. Its file lists are compiled
 # straight into the exe. The pin is a full commit, so a build is reproducible.
 # Setting FETCHCONTENT_SOURCE_DIR_MIKANCOMMON builds against a local checkout
@@ -28,7 +28,7 @@ include(FetchContent)
 FetchContent_Declare(
     MikanCommon
     GIT_REPOSITORY "https://github.com/MikanXR/MikanCommon"
-    GIT_TAG        "b0187f187d6c4f9d096ddef7c82de83a1fa1b3c6"
+    GIT_TAG        "c7d851da25cf39f6be5568dae9a1821808c352a1"
 )
 FetchContent_MakeAvailable(MikanCommon)
 include(${mikancommon_SOURCE_DIR}/cmake/MikanCommonSources.cmake)
@@ -196,6 +196,7 @@ set(MIKAN_COMMON_SRC
     ${MIKAN_COMMON_COREAPP_SOURCES}
     ${MIKAN_COMMON_MATH_SOURCES}
     ${MIKAN_COMMON_APP_SOURCES}
+    ${MIKAN_COMMON_OPENCV_SOURCES}
     ${MIKAN_COMMON_VIDEO_SOURCES}
     ${MIKAN_COMMON_WMFVIDEO_SOURCES}
 )
@@ -253,6 +254,7 @@ target_include_directories(MikanTrack PRIVATE
     ${MIKAN_COMMON_COREAPP_INCLUDE_DIR}
     ${MIKAN_COMMON_MATH_INCLUDE_DIR}
     ${MIKAN_COMMON_APP_INCLUDE_DIR}
+    ${MIKAN_COMMON_OPENCV_INCLUDE_DIR}
     ${MIKAN_COMMON_VIDEO_INCLUDE_DIR}
     ${MIKAN_COMMON_WMFVIDEO_INCLUDE_DIR}
     ${ROOT_DIR}/src/Imu

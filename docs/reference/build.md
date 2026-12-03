@@ -72,12 +72,13 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 
 ### Shared sources (MikanCommon)
 
-`CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and six of them are compiled into the exe:
+`CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and seven of them are compiled into the exe:
 
 - `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `MemoryUtils.h`
 - `MIKAN_COMMON_COREAPP_SOURCES`: `Logger`, `ThreadUtils`, `WorkerThread`, `MikanProfiler.h`
 - `MIKAN_COMMON_MATH_SOURCES`: `MathUtility`, `MathGLM`, `Transform.h`, compiled against the `thirdparty/glm` submodule
 - `MIKAN_COMMON_APP_SOURCES`: `FrameTimer`, `AutomationSocket`, `AutomationProtocol`
+- `MIKAN_COMMON_OPENCV_SOURCES`: `OpenCVFwd.h`, `MathOpenCV`, `MathTypeConversion`, compiled against the OpenCV pack under `deps/`
 - `MIKAN_COMMON_VIDEO_SOURCES`: the video device interfaces
 - `MIKAN_COMMON_WMFVIDEO_SOURCES`: the Media Foundation capture backend
 
@@ -86,8 +87,9 @@ The shared files expect the following of this repository, under `src/Utility` an
 - `MikanUtilityExport.h` and `MikanCoreAppExport.h`, which define the export macros empty, and `MikanMathExport.h` under `src/Math`, which does the same
 - for profiler zones, the definition `MIKAN_TRACY`, Tracy's `public` folder on the include path and its client compiled in, which the `MIKANTRACK_TRACY` option supplies together
 - the definitions `MIKAN_PROJECTS_FOLDER_NAME` (`MikanTrack`) and `MIKAN_FONT_FOLDER_NAME` (`fonts`)
+- `MikanMathTypes.h`, `MikanVideoSourceTypes.h` and `MikanCameraTypes.h` under `src/Math`, which define the Mikan types `MathTypeConversion` names. It reads the matrix types as column-major arrays, so their field order is part of what it expects, and it asserts their size at compile time.
 
-The fetch is pinned to a full commit SHA, and taking a MikanCommon change means moving that pin. The fetch needs CMake 3.21 or newer. To build against a local checkout instead, set the `MIKAN_COMMON_DIR` environment variable before running a generation script, which passes `-DFETCHCONTENT_SOURCE_DIR_MIKANCOMMON`. The build tree keeps that cache entry until `cmake -UFETCHCONTENT_SOURCE_DIR_MIKANCOMMON build` clears it. The configure log prints `MikanCommon sources:` with the folder in use. A file under `build/_deps` is changed in the MikanCommon repository, never there.
+The fetch is pinned to a full commit SHA, and taking a MikanCommon change means moving that pin. The fetch needs CMake 3.22 or newer, which is MikanCommon's own minimum. To build against a local checkout instead, set the `MIKAN_COMMON_DIR` environment variable before running a generation script, which passes `-DFETCHCONTENT_SOURCE_DIR_MIKANCOMMON`. The build tree keeps that cache entry until `cmake -UFETCHCONTENT_SOURCE_DIR_MIKANCOMMON build` clears it. The configure log prints `MikanCommon sources:` with the folder in use. A file under `build/_deps` is changed in the MikanCommon repository, never there.
 
 ---
 
