@@ -19,7 +19,7 @@ set(THIRDPARTY_DIR ${ROOT_DIR}/thirdparty)
 
 # ---------------------------------------------------------------- shared sources
 # MikanCommon holds the sources this repo shares with MikanXR: the logger, the
-# path, string and OS helpers, the profiler macros, the GLM math helpers, the frame timer, the video device
+# path, string and OS helpers, the profiler macros, the GLM math helpers, the frame timer, the automation socket and protocol, the video device
 # interfaces, and the Media Foundation capture backend. It builds no library. Its file lists are compiled
 # straight into the exe. The pin is a full commit, so a build is reproducible.
 # Setting FETCHCONTENT_SOURCE_DIR_MIKANCOMMON builds against a local checkout
@@ -28,7 +28,7 @@ include(FetchContent)
 FetchContent_Declare(
     MikanCommon
     GIT_REPOSITORY "https://github.com/MikanXR/MikanCommon"
-    GIT_TAG        "319975ec132e3fcab9e443e69589510e8c014536"
+    GIT_TAG        "b0187f187d6c4f9d096ddef7c82de83a1fa1b3c6"
 )
 FetchContent_MakeAvailable(MikanCommon)
 include(${mikancommon_SOURCE_DIR}/cmake/MikanCommonSources.cmake)

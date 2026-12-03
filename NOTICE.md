@@ -2,7 +2,7 @@
 
 ## Code shared with MikanXR
 
-The logger, the thread helpers, the profiler macros, the path, string and OS helpers, the USB id parser, the GLM math helpers, the frame timer, the video device interfaces and the Media Foundation capture backend are not in this repository. The build fetches them from MikanCommon (https://github.com/MikanXR/MikanCommon) at a pinned commit and compiles them into the exe, and MikanXR compiles the same files. They began as copies of MikanXR sources under `src/Utility`, `src/Math`, `src/App`, `src/Video/Interfaces` and `src/Video/WMF`. MikanCommon's `NOTICE.md` carries their origins, including the device enumeration adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles.
+The logger, the thread helpers, the profiler macros, the path, string and OS helpers, the USB id parser, the GLM math helpers, the frame timer, the automation socket and protocol, the video device interfaces and the Media Foundation capture backend are not in this repository. The build fetches them from MikanCommon (https://github.com/MikanXR/MikanCommon) at a pinned commit and compiles them into the exe, and MikanXR compiles the same files. They began as copies of MikanXR sources under `src/Utility`, `src/Math`, `src/App`, `src/Automation`, `src/Video/Interfaces` and `src/Video/WMF`. MikanCommon's `NOTICE.md` carries their origins, including the device enumeration adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles.
 
 ## Code copied from MikanXR
 
@@ -22,8 +22,6 @@ linked, so this app builds standalone.
 | `src/Render/OrbitCamera.*` | orbit-camera math ported from `src/Editor/Renderer/MikanCamera.*` |
 | `src/Render/Colors.h` | `src/Editor/Renderer/` |
 | `src/Osc/UdpSocket.*` | adapted from `src/Libraries/MikanDMX/Private/UdpMulticastSocket.*` |
-| `src/Automation/AutomationProtocol.*` | `src/Editor/Server/` (verbatim) |
-| `src/Automation/AutomationSocket.*` | `src/Editor/Interprocess/` (loopback only, POSIX branch dropped, owns its Winsock startup) |
 | `src/Automation/AutomationServer.*` | registry, dispatch, and the `gui`, `input`, `screenshot`, and `log` namespaces adapted from `src/Editor/Server/AutomationServer.*`; the editor's other namespaces dropped, input injected through SDL directly |
 | `src/UI/GuiViewports.*` | the viewport listing and float request ported from `src/Libraries/MikanGUI/Private/MkGuiContext.cpp` |
 | `tools/automate.py` | `tools/automate.py` (verbatim, default port and launch flag changed) |
