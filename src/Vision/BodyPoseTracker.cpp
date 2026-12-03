@@ -5,7 +5,7 @@
 #include "glm/geometric.hpp"
 
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 // Grow the box around the tracked keypoints. The model applies its own 1.25
 // padding on top; this only has to cover motion between model frames.

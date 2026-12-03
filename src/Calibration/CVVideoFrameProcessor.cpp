@@ -3,7 +3,7 @@
 
 #include "opencv2/opencv.hpp"
 
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 CVVideoFrameProcessor::CVVideoFrameProcessor(const MikanMonoIntrinsics& intrinsics, int width, int height)
 	: m_frameWidth(width)

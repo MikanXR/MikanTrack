@@ -75,7 +75,7 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 `CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and five of them are compiled into the exe:
 
 - `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `MemoryUtils.h`
-- `MIKAN_COMMON_COREAPP_SOURCES`: `Logger`, `ThreadUtils`, `WorkerThread`
+- `MIKAN_COMMON_COREAPP_SOURCES`: `Logger`, `ThreadUtils`, `WorkerThread`, `MikanProfiler.h`
 - `MIKAN_COMMON_MATH_SOURCES`: `MathUtility`, `MathGLM`, `Transform.h`, compiled against the `thirdparty/glm` submodule
 - `MIKAN_COMMON_VIDEO_SOURCES`: the video device interfaces
 - `MIKAN_COMMON_WMFVIDEO_SOURCES`: the Media Foundation capture backend
@@ -83,7 +83,7 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 The shared files expect the following of this repository, under `src/Utility` and `src/Math` or in `CMakeLists.txt`:
 
 - `MikanUtilityExport.h` and `MikanCoreAppExport.h`, which define the export macros empty, and `MikanMathExport.h` under `src/Math`, which does the same
-- `MikanProfiler.h`, which includes `Profiler.h`
+- for profiler zones, the definition `MIKAN_TRACY`, Tracy's `public` folder on the include path and its client compiled in, which the `MIKANTRACK_TRACY` option supplies together
 - the definitions `MIKAN_PROJECTS_FOLDER_NAME` (`MikanTrack`) and `MIKAN_FONT_FOLDER_NAME` (`fonts`)
 
 The fetch is pinned to a full commit SHA, and taking a MikanCommon change means moving that pin. The fetch needs CMake 3.21 or newer. To build against a local checkout instead, set the `MIKAN_COMMON_DIR` environment variable before running a generation script, which passes `-DFETCHCONTENT_SOURCE_DIR_MIKANCOMMON`. The build tree keeps that cache entry until `cmake -UFETCHCONTENT_SOURCE_DIR_MIKANCOMMON build` clears it. The configure log prints `MikanCommon sources:` with the folder in use. A file under `build/_deps` is changed in the MikanCommon repository, never there.
@@ -116,7 +116,7 @@ Both `GenerateProjectFiles_X64_VS*.bat` wrappers call `tools/GenerateProjectFile
 cmake -S . -B <release build dir> -G <generator> -A x64
 ```
 
-An existing `build/` tree keeps the value it was configured with until the generation script, or `cmake -S . -B build -DMIKANTRACK_TRACY=ON`, runs again. With the option on, `TracyClient.cpp` joins the exe's sources and the target is compiled with `MIKANTRACK_TRACY`, `TRACY_ENABLE`, `TRACY_ON_DEMAND`, `TRACY_ONLY_LOCALHOST`, `TRACY_NO_BROADCAST` and `TRACY_DATA_PORT` at 8286 (`MIKANTRACK_TRACY_PORT`). The port is the app's own because Tracy's default, 8086, goes to whichever program on the machine took it first, and a viewer pointed there reaches that program. With it off no Tracy header is included and no Tracy code is linked: `src/Utility/Profiler.h` and `src/Render/ProfilerGpu.h` define their macros as empty. See [debugging.md](./debugging.md) for using it.
+An existing `build/` tree keeps the value it was configured with until the generation script, or `cmake -S . -B build -DMIKANTRACK_TRACY=ON`, runs again. With the option on, `TracyClient.cpp` joins the exe's sources and the target is compiled with `MIKAN_TRACY` (the definition the shared `MikanProfiler.h` tests), `TRACY_ENABLE`, `TRACY_ON_DEMAND`, `TRACY_ONLY_LOCALHOST`, `TRACY_NO_BROADCAST` and `TRACY_DATA_PORT` at 8286 (`MIKANTRACK_TRACY_PORT`). The port is the app's own because Tracy's default, 8086, goes to whichever program on the machine took it first, and a viewer pointed there reaches that program. With it off no Tracy header is included and no Tracy code is linked: `MikanProfiler.h` and `src/Render/ProfilerGpu.h` define their macros as empty. See [debugging.md](./debugging.md) for using it.
 
 The build defines one target: `add_executable(MikanTrack WIN32 ...)`. `WIN32` means a GUI subsystem with no console window attached, so the logger writes to `.log` files next to the exe rather than stdout being visible interactively (console output still appears when the exe is launched from a terminal). ImGui's `.cpp` files are listed directly in the target's sources and compiled into the exe; there is no separate ImGui static library.
 

@@ -19,7 +19,7 @@ set(THIRDPARTY_DIR ${ROOT_DIR}/thirdparty)
 
 # ---------------------------------------------------------------- shared sources
 # MikanCommon holds the sources this repo shares with MikanXR: the logger, the
-# path, string and OS helpers, the GLM math helpers, the video device
+# path, string and OS helpers, the profiler macros, the GLM math helpers, the video device
 # interfaces, and the Media Foundation capture backend. It builds no library. Its file lists are compiled
 # straight into the exe. The pin is a full commit, so a build is reproducible.
 # Setting FETCHCONTENT_SOURCE_DIR_MIKANCOMMON builds against a local checkout
@@ -28,7 +28,7 @@ include(FetchContent)
 FetchContent_Declare(
     MikanCommon
     GIT_REPOSITORY "https://github.com/MikanXR/MikanCommon"
-    GIT_TAG        "1d709f03a78b63894e6c39c6cfd49a816e5eede0"
+    GIT_TAG        "294d37bd324ae23aabcaf8e188352540bf0e3cb5"
 )
 FetchContent_MakeAvailable(MikanCommon)
 include(${mikancommon_SOURCE_DIR}/cmake/MikanCommonSources.cmake)
@@ -309,9 +309,10 @@ target_compile_definitions(MikanTrack PRIVATE
     MIKAN_PROJECTS_FOLDER_NAME="MikanTrack"
     MIKAN_FONT_FOLDER_NAME="fonts")
 
+# MIKAN_TRACY is the definition the shared profiler macros test
 if(MIKANTRACK_TRACY)
     target_compile_definitions(MikanTrack PRIVATE
-        MIKANTRACK_TRACY TRACY_ENABLE TRACY_ON_DEMAND TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST
+        MIKAN_TRACY TRACY_ENABLE TRACY_ON_DEMAND TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST
         TRACY_DATA_PORT=${MIKANTRACK_TRACY_PORT})
     target_include_directories(MikanTrack PRIVATE ${TRACY_DIR})
     target_link_libraries(MikanTrack PRIVATE dbghelp)

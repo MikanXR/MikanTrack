@@ -6,7 +6,7 @@
 #include "opencv2/imgproc.hpp"
 
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 static constexpr int kPalmInputSize= 192;
 static constexpr int kPalmKeypointCount= 7;

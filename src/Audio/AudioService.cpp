@@ -9,7 +9,7 @@
 #include "AudioRecorder.h"
 #include "Logger.h"
 #include "MouthBackend.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 #include "SteadyClock.h"
 
 namespace

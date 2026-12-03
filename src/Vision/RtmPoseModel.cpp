@@ -6,7 +6,7 @@
 #include "opencv2/imgproc.hpp"
 
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 static constexpr float kSimccSplitRatio= 2.f;
 static constexpr float kBoxPadding= 1.25f;

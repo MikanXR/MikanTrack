@@ -11,7 +11,7 @@ extern "C"
 }
 
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 // Raw -> physical scales (dekuNukem reverse-engineering notes)
 static constexpr float k_accelScaleG= 0.000244f;      // g per LSB (+/-8g range)

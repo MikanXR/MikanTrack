@@ -6,7 +6,7 @@
 
 #include "JoyconDeviceManager.h"
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 // Frames between scans for newly-paired controllers (~5s at camera rate)
 static constexpr int k_rescanCooldownFrames= 150;

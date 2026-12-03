@@ -7,7 +7,7 @@
 #include "glm/geometric.hpp"
 
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 static float boxIou(
 	const glm::vec2& aMin, const glm::vec2& aMax,

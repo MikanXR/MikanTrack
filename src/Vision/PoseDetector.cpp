@@ -7,7 +7,7 @@
 #include "opencv2/imgproc.hpp"
 
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 static constexpr int kPersonInputSize= 224;
 static constexpr int kPersonKeypointCount= 4;

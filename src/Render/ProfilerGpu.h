@@ -1,14 +1,13 @@
 #pragma once
 
 // The profiler's OpenGL zones, timed on the GPU by timer queries. Included
-// after the GL loader, by the files that draw. Empty without
-// MIKANTRACK_TRACY.
+// after the GL loader, by the files that draw. Empty without MIKAN_TRACY.
 //
 //   MIKAN_PROFILE_GPU_CONTEXT()     once, on the thread that owns the GL context, after it is current
 //   MIKAN_PROFILE_GPU_SCOPE("name") a GPU zone to the end of the scope
 //   MIKAN_PROFILE_GPU_COLLECT()     once a frame after the buffer swap, reads the finished queries back
 
-#ifdef MIKANTRACK_TRACY
+#ifdef MIKAN_TRACY
 
 #include <GL/glew.h>
 
