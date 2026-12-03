@@ -42,7 +42,7 @@
 #include "PinnedStageWindows.h"
 #include "PipelinePanel.h"
 #include "PipelineText.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 #include "ProjectManager.h"
 #include "RetargetChains.h"
 #include "OrbitCamera.h"

@@ -8,7 +8,7 @@
 #include <dxgi1_6.h>
 
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 #pragma comment(lib, "dxgi.lib")
 

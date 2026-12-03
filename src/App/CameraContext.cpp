@@ -13,7 +13,7 @@
 #include "HandTrackingPipeline.h"
 #include "LandmarkTo3D.h"
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 #include "SpaceTransforms.h"
 #include "SteadyClock.h"
 #include "VideoCaptureSystem.h"

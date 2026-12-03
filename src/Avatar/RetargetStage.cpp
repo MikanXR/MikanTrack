@@ -4,7 +4,7 @@
 
 #include "AvatarRetargetMath.h"
 #include "AvatarSkeleton.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 #include "SourcePoseInputs.h"
 
 namespace

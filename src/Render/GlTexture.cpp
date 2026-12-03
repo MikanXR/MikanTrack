@@ -1,7 +1,7 @@
 #include "GlTexture.h"
 #include "GlUtils.h"
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 #include "GL/glew.h"
 

@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 #include "TrackingTypes.h"
 
 // VMC protocol addresses (https://protocol.vmc.info)

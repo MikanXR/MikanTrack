@@ -4,7 +4,7 @@
 
 #include "AudioTypes.h"
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 bool AudioRecorder::start(const std::string& filePath)
 {

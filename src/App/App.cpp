@@ -32,7 +32,7 @@
 #include "LogPanel.h"
 #include "MainWindow.h"
 #include "PathUtils.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 #include "ProfilerGpu.h"
 #include "ProjectManager.h"
 #include "RetargetChains.h"

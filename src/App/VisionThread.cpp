@@ -13,7 +13,7 @@
 #include "FaceService.h"
 #include "Logger.h"
 #include "OscStreamer.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 #include "SteadyClock.h"
 #include "ThreadUtils.h"
 #include "VideoCaptureSystem.h"

@@ -145,7 +145,7 @@ With vsync on, the main thread's wait for the next frame is the `Swap wait` zone
 
 Run the app as administrator for context switches and the sampled call stacks, which show whether a thread was running or waiting. Every self test and tool is the same exe, so the client starts in those runs too and records nothing with no viewer connected.
 
-Application code uses the macros in `src/Utility/Profiler.h` and `src/Render/ProfilerGpu.h` and never Tracy's own, so a build without the option compiles them away. A zone's name is a string literal. A GPU zone belongs only in code the app's own window reaches: the headless tools draw with no profiler GPU context, and a GPU zone there faults once a viewer connects.
+Application code uses the macros in MikanCommon's `MikanProfiler.h` and in `src/Render/ProfilerGpu.h` and never Tracy's own, so a build without the option compiles them away. `MIKAN_PROFILE_STARTUP` and `MIKAN_PROFILE_SHUTDOWN` are empty here: this build's client starts and stops with the process. A zone's name is a string literal. A GPU zone belongs only in code the app's own window reaches: the headless tools draw with no profiler GPU context, and a GPU zone there faults once a viewer connects.
 
 What Tracy does not show is why the GPU took as long as it did. For that, log the GPU beside the run with `nvidia-smi dmon`, which prints utilisation, clocks, power and temperature each second, or take a PIX timing capture, which shows the D3D12 queue DirectML runs on.
 

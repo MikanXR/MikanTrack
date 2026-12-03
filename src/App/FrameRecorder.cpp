@@ -7,7 +7,7 @@
 #include "opencv2/imgcodecs.hpp"
 
 #include "Logger.h"
-#include "Profiler.h"
+#include "MikanProfiler.h"
 
 std::string FrameRecorder::makeFramePath(const std::string& frameDirectory, int cameraIndex, int64_t frameIndex)
 {
