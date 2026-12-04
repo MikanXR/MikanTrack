@@ -1,14 +1,5 @@
 #include "VrmLoader.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <bcrypt.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -19,6 +10,7 @@
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
 
+#include "HashUtils.h"
 #include "nlohmann/json.hpp"
 #include "opencv2/core.hpp"
 #include "opencv2/imgcodecs.hpp"
@@ -918,35 +910,7 @@ const char* versionName(eVrmVersion version)
 
 std::string sha256Hex(const uint8_t* bytes, size_t byteCount)
 {
-	BCRYPT_ALG_HANDLE algorithm= nullptr;
-	if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
-		return "";
-
-	uint8_t digest[32]= {};
-	// BCryptHash takes a 32-bit length, so a (theoretical) 4 GB+ file hashes in chunks
-	BCRYPT_HASH_HANDLE hash= nullptr;
-	bool bOk= BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) >= 0;
-	for (size_t offset= 0; bOk && offset < byteCount;)
-	{
-		const size_t chunk= std::min<size_t>(byteCount - offset, 0x40000000);
-		bOk= BCryptHashData(hash, const_cast<PUCHAR>(bytes + offset), (ULONG)chunk, 0) >= 0;
-		offset+= chunk;
-	}
-	bOk= bOk && BCryptFinishHash(hash, digest, sizeof(digest), 0) >= 0;
-	if (hash != nullptr)
-		BCryptDestroyHash(hash);
-	BCryptCloseAlgorithmProvider(algorithm, 0);
-	if (!bOk)
-		return "";
-
-	static const char k_hex[]= "0123456789abcdef";
-	std::string text;
-	for (uint8_t byte : digest)
-	{
-		text.push_back(k_hex[byte >> 4]);
-		text.push_back(k_hex[byte & 15]);
-	}
-	return text;
+	return HashUtils::sha256Bytes(bytes, byteCount);
 }
 
 LoadResult loadMemory(const uint8_t* bytes, size_t byteCount)

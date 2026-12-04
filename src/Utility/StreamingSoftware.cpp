@@ -2,9 +2,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <tlhelp32.h>
+#else
+#include <filesystem>
+#include <fstream>
+#endif
 
 namespace
 {
@@ -14,6 +20,8 @@ struct StreamingProgram
 	const char* displayName;
 };
 
+// The process names each platform's process list reports
+#if defined(_WIN32)
 // Streamlabs Desktop runs its own launcher beside an obs64.exe of its own, so
 // it is listed first and wins over the OBS name
 const StreamingProgram k_streamingPrograms[]= {
@@ -23,6 +31,13 @@ const StreamingProgram k_streamingPrograms[]= {
 	{"obs32.exe", "OBS Studio"},
 	{"obs.exe", "OBS Studio"},
 };
+#else
+// The name in /proc/<pid>/comm, which is the executable's file name cut to 15
+// characters. Streamlabs Desktop has no Linux build.
+const StreamingProgram k_streamingPrograms[]= {
+	{"obs", "OBS Studio"},
+};
+#endif
 
 constexpr std::chrono::milliseconds k_rescanInterval(2000);
 
@@ -40,6 +55,7 @@ int findStreamingProgram(const std::string& exeName)
 	return -1;
 }
 
+#if defined(_WIN32)
 std::string wideToUtf8(const wchar_t* wide)
 {
 	const int byteCount= WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
@@ -73,6 +89,37 @@ std::string scanForStreamingProgram()
 
 	return bestProgram >= 0 ? std::string(k_streamingPrograms[bestProgram].displayName) : std::string();
 }
+#else
+// The first table entry any running process matches, empty for none. Each
+// numeric folder under /proc is a process, and its comm file holds its name.
+std::string scanForStreamingProgram()
+{
+	int bestProgram= -1;
+	std::error_code error;
+	for (std::filesystem::directory_iterator entryIt("/proc", error), endIt; !error && entryIt != endIt;
+		 entryIt.increment(error))
+	{
+		const std::string folderName= entryIt->path().filename().string();
+		if (folderName.empty() ||
+			!std::all_of(folderName.begin(), folderName.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+		{
+			continue;
+		}
+
+		// A process that exits between the listing and the read leaves no file
+		std::ifstream commFile(entryIt->path() / "comm");
+		std::string processName;
+		if (!commFile || !std::getline(commFile, processName))
+			continue;
+
+		const int programIndex= findStreamingProgram(processName);
+		if (programIndex >= 0 && (bestProgram < 0 || programIndex < bestProgram))
+			bestProgram= programIndex;
+	}
+
+	return bestProgram >= 0 ? std::string(k_streamingPrograms[bestProgram].displayName) : std::string();
+}
+#endif
 } // namespace
 
 const char* matchStreamingProcessName(const std::string& exeName)

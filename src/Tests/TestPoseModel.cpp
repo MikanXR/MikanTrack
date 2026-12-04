@@ -44,7 +44,7 @@ static int runPoseModelTest(const TestArgs&)
 	// its own box is a face box, and feeding that to a top-down model cropped
 	// the arms away.
 	PoseDetector detector;
-	if (!detector.load("models/person_detection.onnx", "directml"))
+	if (!detector.load("models/person_detection.onnx", "gpu"))
 	{
 		MIKAN_LOG_ERROR("test-posemodel") << "person detector failed to load";
 		return 1;
@@ -52,7 +52,7 @@ static int runPoseModelTest(const TestArgs&)
 	MIKAN_LOG_INFO("test-posemodel") << "person detector loaded (ep=" << detector.activeEp() << ")";
 
 	RtmPoseModel rtmPose;
-	if (!rtmPose.load("models/rtmpose_body.onnx", "directml"))
+	if (!rtmPose.load("models/rtmpose_body.onnx", "gpu"))
 	{
 		MIKAN_LOG_ERROR("test-posemodel") << "RTMPose model failed to load";
 		return 1;
@@ -74,7 +74,7 @@ static int runPoseModelTest(const TestArgs&)
 	const bool bHaveRtmw3d= std::filesystem::exists("models/rtmw3d_wholebody.onnx");
 	if (bHaveRtmw3d)
 	{
-		if (!rtmw3d.load("models/rtmw3d_wholebody.onnx", "directml"))
+		if (!rtmw3d.load("models/rtmw3d_wholebody.onnx", "gpu"))
 		{
 			MIKAN_LOG_ERROR("test-posemodel") << "RTMW3D model failed to load";
 			return 1;

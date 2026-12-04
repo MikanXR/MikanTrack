@@ -46,8 +46,6 @@
 #include "ImuMountingMath.h"
 #include "ImuOrientationFilter.h"
 #include "ImuService.h"
-#include "JoyconDevice.h"
-#include "JoyconDeviceManager.h"
 #include "LandmarkTo3D.h"
 #include "Logger.h"
 #include "MonoLensDistortionCalibrator.h"

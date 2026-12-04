@@ -12,7 +12,9 @@ static int runImuDiscoveryTest(const TestArgs& args)
 	//
 	// Hardware-independent: enumeration runs whether or not a controller
 	// is paired, so what is asserted is the invariant - startup and
-	// update return promptly no matter what discovery is doing.
+	// update return promptly no matter what discovery is doing. On a
+	// platform with no IMU backend the worker runs over a manager that
+	// finds nothing, and the same invariant holds.
 	auto elapsedMs= [](const std::chrono::steady_clock::time_point& start) {
 		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
 			.count();

@@ -1,14 +1,18 @@
 #include "VideoCaptureSystem.h"
 #include "Logger.h"
 #include "SteadyClock.h"
-#include "MikanWMFVideoDeviceManager.h"
 #include "VideoModeUtils.h"
 
 #include "opencv2/core.hpp"
 #include "opencv2/imgproc.hpp"
 
+#if defined(_WIN32)
+#include "MikanWMFVideoDeviceManager.h"
 #include <Mfidl.h>
 #include <Mfapi.h>
+#else
+#include "MikanV4L2VideoDeviceManager.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -20,8 +24,15 @@
 #define DEFAULT_DESIRED_FRAME_RATE 30
 
 // Small subclass that exposes the protected rebuildDeviceList() so the app
-// can force a manual device list refresh (normally it only runs on hotplug events)
-class CaptureUsbVideoDeviceManager : public MikanWMFVideoDeviceManager
+// can force a manual device list refresh (normally it only runs on hotplug events).
+// The platform's capture backend: Media Foundation on Windows, V4L2 on Linux.
+#if defined(_WIN32)
+using PlatformUsbVideoDeviceManager= MikanWMFVideoDeviceManager;
+#else
+using PlatformUsbVideoDeviceManager= MikanV4L2VideoDeviceManager;
+#endif
+
+class CaptureUsbVideoDeviceManager : public PlatformUsbVideoDeviceManager
 {
 public:
 	void refreshConnectedDevices() { rebuildDeviceList(); }
@@ -126,6 +137,7 @@ const VideoCaptureSystem::CameraSlot* VideoCaptureSystem::getSlot(int cameraInde
 // -- Main thread API -----
 bool VideoCaptureSystem::startup()
 {
+#if defined(_WIN32)
 	if (!m_bMediaFoundationInitialized)
 	{
 		HRESULT hr= MFStartup(MF_VERSION);
@@ -140,6 +152,7 @@ bool VideoCaptureSystem::startup()
 			return false;
 		}
 	}
+#endif
 
 	if (m_slots.empty())
 		setCameraSlotCount(1);
@@ -227,11 +240,13 @@ void VideoCaptureSystem::shutdown()
 		m_deviceManager= nullptr;
 	}
 
+#if defined(_WIN32)
 	if (m_bMediaFoundationInitialized)
 	{
 		MFShutdown();
 		m_bMediaFoundationInitialized= false;
 	}
+#endif
 }
 
 // -- Device list -----

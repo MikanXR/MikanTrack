@@ -132,7 +132,7 @@ static int runReplayBodyPose(const TestArgs& args)
 	}
 
 	BodyPoseTracker tracker;
-	if (!tracker.load("models", "directml", trackerConfig))
+	if (!tracker.load("models", "gpu", trackerConfig))
 	{
 		MIKAN_LOG_ERROR("replay-bodypose") << "Failed to load the body pose models";
 		return 1;

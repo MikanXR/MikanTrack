@@ -2,9 +2,13 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include "nlohmann/json.hpp"
 
@@ -276,6 +280,7 @@ std::string LocalizationManager::resolveStartupLanguage() const
 		return m_globalSettings->appLanguage;
 	}
 
+#if defined(_WIN32)
 	// OS language, primary subtag only ("ja-JP" -> "ja")
 	wchar_t localeName[LOCALE_NAME_MAX_LENGTH]= {};
 	if (GetUserDefaultLocaleName(localeName, LOCALE_NAME_MAX_LENGTH) > 0)
@@ -291,6 +296,24 @@ std::string LocalizationManager::resolveStartupLanguage() const
 				return primaryTag;
 		}
 	}
+#else
+	// OS language from the first of LC_ALL, LC_MESSAGES and LANG that is set,
+	// language part only ("ja_JP.UTF-8" -> "ja")
+	for (const char* variableName : {"LC_ALL", "LC_MESSAGES", "LANG"})
+	{
+		const char* localeName= std::getenv(variableName);
+		if (localeName == nullptr || localeName[0] == '\0')
+			continue;
+
+		std::string primaryTag(localeName);
+		const size_t separatorPos= primaryTag.find_first_of("_.@-");
+		if (separatorPos != std::string::npos)
+			primaryTag= primaryTag.substr(0, separatorPos);
+		if (isLanguageSupported(primaryTag))
+			return primaryTag;
+		break;
+	}
+#endif
 
 	return k_defaultLanguageCode;
 }

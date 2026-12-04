@@ -4,7 +4,6 @@
 
 #include "glm/gtc/quaternion.hpp"
 
-#include "JoyconDeviceManager.h"
 #include "Logger.h"
 #include "MikanProfiler.h"
 
@@ -23,7 +22,7 @@ bool ImuService::startup()
 	if (m_bStarted)
 		return true;
 
-	m_deviceManager= std::make_unique<JoyconDeviceManager>();
+	m_deviceManager= createImuDeviceManager();
 	m_bStarted= true;
 
 	// The manager's own startup() enumerates, so it runs on the worker too -

@@ -1,16 +1,22 @@
 #include "OnnxSession.h"
 
+#include <cstring>
 #include <filesystem>
 #include <sstream>
-
-#include "dml_provider_factory.h"
-
-#include <dxgi1_6.h>
 
 #include "Logger.h"
 #include "MikanProfiler.h"
 
+// The GPU execution provider is DirectML on Windows. Elsewhere a session runs
+// on the CPU.
+#if defined(_WIN32)
+#include "dml_provider_factory.h"
+
+#include <dxgi1_6.h>
+
 #pragma comment(lib, "dxgi.lib")
+
+static const char* k_gpuProviderName= "DirectML";
 
 // Name of the adapter DXGI ranks first for high performance, which is the
 // adapter the DirectML provider's HighPerformance preference resolves to.
@@ -63,6 +69,17 @@ static void appendDirectMlProvider(Ort::SessionOptions& sessionOptions)
 		MIKAN_MT_LOG_INFO("OnnxSession") << "DirectML adapter: " << describeHighPerformanceAdapter();
 	}
 }
+#endif
+
+bool OnnxSession::isGpuProvider(const char* activeEp)
+{
+#if defined(_WIN32)
+	return activeEp != nullptr && std::strcmp(activeEp, k_gpuProviderName) == 0;
+#else
+	(void)activeEp;
+	return false;
+#endif
+}
 
 Ort::Env& OnnxSession::getSharedEnv()
 {
@@ -81,15 +98,18 @@ const Ort::MemoryInfo& OnnxSession::getCpuMemoryInfo()
 
 bool OnnxSession::create(const std::string& modelPath, const std::string& preferredEp)
 {
+	// ONNX Runtime takes the path in the platform's native character type
+	// (ORTCHAR_T), which is the one std::filesystem::path stores
 	const std::filesystem::path fsPath(modelPath);
-	const std::wstring widePath= fsPath.wstring();
+	const std::basic_string<ORTCHAR_T> nativePath= fsPath.native();
 
 	m_session= nullptr;
 	m_activeEp= "none";
 	m_modelPath= modelPath;
 
-	if (preferredEp == "directml")
+	if (preferredEp == "gpu")
 	{
+#if defined(_WIN32)
 		try
 		{
 			Ort::SessionOptions sessionOptions;
@@ -100,8 +120,8 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 			sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
 			appendDirectMlProvider(sessionOptions);
 
-			m_session= std::make_unique<Ort::Session>(getSharedEnv(), widePath.c_str(), sessionOptions);
-			m_activeEp= "DirectML";
+			m_session= std::make_unique<Ort::Session>(getSharedEnv(), nativePath.c_str(), sessionOptions);
+			m_activeEp= k_gpuProviderName;
 		}
 		catch (const std::exception& e)
 		{
@@ -110,6 +130,10 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 				<< " (" << e.what() << ") - falling back to CPU";
 			m_session= nullptr;
 		}
+#else
+		MIKAN_MT_LOG_INFO("OnnxSession::create")
+			<< "No GPU execution provider in this build, " << modelPath << " runs on the CPU";
+#endif
 	}
 
 	if (m_session == nullptr)
@@ -119,7 +143,7 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 			Ort::SessionOptions sessionOptions;
 			sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
 
-			m_session= std::make_unique<Ort::Session>(getSharedEnv(), widePath.c_str(), sessionOptions);
+			m_session= std::make_unique<Ort::Session>(getSharedEnv(), nativePath.c_str(), sessionOptions);
 			m_activeEp= "CPU";
 		}
 		catch (const std::exception& e)

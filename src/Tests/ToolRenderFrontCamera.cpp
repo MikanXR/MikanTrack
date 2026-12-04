@@ -174,7 +174,7 @@ int runRenderFrontCameraTool(const TestArgs& args)
 	trackerConfig.frameDivider= 1;
 	trackerConfig.detectorIntervalFrames= config.camera(cameraIndex).bodyPose.detectorIntervalFrames;
 	BodyPoseTracker tracker;
-	if (!tracker.load("models", "directml", trackerConfig))
+	if (!tracker.load("models", "gpu", trackerConfig))
 	{
 		MIKAN_LOG_ERROR(kTag) << "Failed to load the whole-body model (models/rtmw3d_wholebody.onnx)";
 		return 1;

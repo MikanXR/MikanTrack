@@ -7,8 +7,9 @@
 
 #include "onnxruntime_cxx_api.h"
 
-// Thin wrapper around Ort::Session with DirectML-first execution provider
-// selection and cached input/output metadata.
+// Thin wrapper around Ort::Session with GPU-first execution provider
+// selection and cached input/output metadata. The GPU provider is DirectML on
+// Windows. A build without one runs every session on the CPU.
 //
 // THREAD AFFINITY: All OnnxSession instances are expected to be created, run,
 // and destroyed on the single inference (vision) thread. Ort::Session is not
@@ -25,11 +26,12 @@ public:
 	OnnxSession& operator=(const OnnxSession&)= delete;
 
 	// Loads the model at modelPath.
-	// preferredEp: "directml" tries the DirectML EP (on the
-	// highest-performance GPU, never the adapter index) first with the
-	// session options DML requires (mem pattern disabled, sequential
+	// preferredEp: "gpu" tries the platform's GPU EP first. On Windows that is
+	// DirectML (on the highest-performance GPU, never the adapter index) with
+	// the session options DML requires (mem pattern disabled, sequential
 	// execution); on ANY failure it logs and falls back to a plain CPU
-	// session. Anything else ("cpu", empty) goes straight to CPU.
+	// session. A build with no GPU EP logs that and uses the CPU. Anything
+	// else ("cpu", empty) goes straight to CPU.
 	// Returns false if the model can't be loaded at all.
 	bool create(const std::string& modelPath, const std::string& preferredEp);
 
@@ -37,6 +39,9 @@ public:
 
 	// "DirectML" or "CPU" (or "none" before create succeeds)
 	const char* activeEp() const { return m_activeEp.c_str(); }
+
+	// Whether an activeEp() name is a GPU provider's
+	static bool isGpuProvider(const char* activeEp);
 
 	size_t getInputCount() const { return m_inputNames.size(); }
 	size_t getOutputCount() const { return m_outputNames.size(); }

@@ -5,8 +5,8 @@
 (cost is the API-equivalent at list prices, see [TOKEN_STATS.md](TOKEN_STATS.md))
 <!-- AI_USAGE_BADGES:END -->
 
-Standalone Windows app for GPU hand and upper-body tracking from one or more
-webcams, streaming the tracked hands, arms and head over OSC as the
+Standalone app for Windows and Linux for GPU hand and upper-body tracking
+from one or more webcams, streaming the tracked hands, arms and head over OSC as the
 [VMC protocol](https://protocol.vmc.info), for VRM avatars in Unreal Engine
 (through VRM4U's VMC node) and other VMC receivers.
 
@@ -16,7 +16,8 @@ and does not require or talk to any of them at runtime.
 
 Runs the Google MediaPipe hand models (palm detection + hand landmark) via
 **ONNX Runtime with the DirectML execution provider** — real GPU inference on
-any Windows GPU, no Bazel, no MediaPipe framework build. The two-stage
+any Windows GPU, no Bazel, no MediaPipe framework build. On Linux the models
+run on ONNX Runtime's CPU provider for now. The two-stage
 detector→landmark graph logic (SSD anchors, weighted NMS, rotated crops,
 frame-to-frame ROI tracking) is implemented in C++, ported from the
 [OpenCV Zoo](https://github.com/opencv/opencv_zoo) reference demos. Webcam
@@ -129,7 +130,8 @@ and the streamed arm degrades as described under [VMC output](#vmc-output).
   with the layout remembered in `imgui.ini` beside the exe and the View menu
   reopening a closed panel; per-project config persisted to
   `%USERPROFILE%/Documents/MikanTrack/<project>/project.json` (the last-project
-  pointer lives in `%APPDATA%/MikanTrack/config.json`)
+  pointer lives in `%APPDATA%/MikanTrack/config.json`, on Linux in
+  `~/.config/MikanTrack/config.json`)
 - **Image quality diagnostics** (Capture stage): per-camera statistics of
   each hand's region in the exact image the model consumed - luminance,
   highlight/shadow clipping, contrast, hand-vs-background separation,
@@ -202,7 +204,7 @@ Developer reference lives in [docs/reference/](docs/reference/):
 
 ## Building
 
-Windows 10/11, Visual Studio 2026 (CMake >= 4.2) or Visual Studio 2022 (CMake >= 3.15).
+Windows 10/11, Visual Studio 2026 (CMake >= 4.2) or Visual Studio 2022 (CMake >= 3.22).
 
 ```bat
 git clone <this repo>
@@ -212,6 +214,20 @@ GenerateProjectFiles_X64_VS2026.bat :: or GenerateProjectFiles_X64_VS2022.bat
 cmake --build build --config Release
 build\Release\MikanTrack.exe
 ```
+
+Linux (Ubuntu 24.04 or a distro on its base), GCC 13, CMake >= 3.22, Ninja.
+
+```bash
+git clone <this repo>
+cd MikanTrack
+./InitialSetup.sh --apt              # installs the distro packages, builds OpenCV into deps/, fetches ONNX Runtime + models/
+tools/GenerateProjectFiles_Linux.sh
+cmake --build build --parallel
+cd build/bin && ./MikanTrack
+```
+
+The Linux build has no Joy-Con wrist IMU backend and runs inference on the
+CPU.
 
 `MikanTrack.exe --list-tests` lists every self-test and headless
 diagnostic tool, grouped by whether it needs hardware or an input file. Each

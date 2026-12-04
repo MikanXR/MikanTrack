@@ -133,7 +133,7 @@ struct TrackingConfig
 	float palmScoreThresholdRelaxed= 0.25f;
 	// When one camera tracks a hand another camera lost, project it into the
 	// lost camera's image and try the landmark model there directly
-	std::string onnxEp= "directml"; // "directml" | "cpu"
+	std::string onnxEp= "gpu"; // "gpu" | "cpu"
 };
 
 struct OscConfig

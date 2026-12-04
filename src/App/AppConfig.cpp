@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
+#include <cstdlib>
 #include <fstream>
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <shlobj.h>
+#endif
 
 #include "glm/geometric.hpp"
 #include "nlohmann/json.hpp"
@@ -19,6 +22,7 @@
 #include "HandFusion.h" // HandFusionConfig
 #include "HandPoseModel.h"
 #include "Logger.h"
+#include "OSUtils.h"
 #include "RetargetChains.h"
 #include "RetargetStage.h"
 
@@ -627,17 +631,26 @@ HandFusionConfig makeHandFusionConfig(const AppConfig& config)
 // -- AppConfig ----
 std::string AppConfig::getLegacyConfigFilePath()
 {
-	PWSTR appDataPath= nullptr;
+	// The user's settings folder: Roaming AppData on Windows, the XDG config
+	// folder on Linux ($XDG_CONFIG_HOME, else ~/.config)
 	std::filesystem::path configDir;
+#if defined(_WIN32)
+	PWSTR appDataPath= nullptr;
 	if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &appDataPath)))
 	{
 		configDir= std::filesystem::path(appDataPath) / "MikanTrack";
 		CoTaskMemFree(appDataPath);
 	}
-	else
-	{
+#else
+	const char* xdgConfigHome= std::getenv("XDG_CONFIG_HOME");
+	const char* home= std::getenv("HOME");
+	if (xdgConfigHome != nullptr && xdgConfigHome[0] != '\0')
+		configDir= std::filesystem::path(xdgConfigHome) / "MikanTrack";
+	else if (home != nullptr && home[0] != '\0')
+		configDir= std::filesystem::path(home) / ".config" / "MikanTrack";
+#endif
+	if (configDir.empty())
 		configDir= std::filesystem::current_path();
-	}
 
 	std::error_code ec;
 	std::filesystem::create_directories(configDir, ec);
@@ -659,7 +672,7 @@ std::string AppConfig::makeDumpDirectoryPath() const
 
 	const std::time_t now= std::time(nullptr);
 	std::tm local{};
-	localtime_s(&local, &now);
+	OSUtils::toLocalTime(now, local);
 	char stamp[32];
 	std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", &local);
 
@@ -679,7 +692,7 @@ std::string AppConfig::makeRecordingFilePath() const
 
 	const std::time_t now= std::time(nullptr);
 	std::tm local{};
-	localtime_s(&local, &now);
+	OSUtils::toLocalTime(now, local);
 	char stamp[32];
 	std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", &local);
 
@@ -974,7 +987,11 @@ static void applyConfigJson(AppConfig& config, const json& j)
 	config.tracking.flipHandedness= tr.value("flipHandedness", true);
 	config.tracking.detectorIntervalFrames= tr.value("detectorIntervalFrames", 30);
 	config.tracking.palmScoreThresholdRelaxed= tr.value("palmScoreThresholdRelaxed", 0.25f);
-	config.tracking.onnxEp= tr.value("onnxEp", "directml");
+	// "directml" is the name an earlier build saved for the GPU provider. It
+	// reads as "gpu", which the next save writes.
+	config.tracking.onnxEp= tr.value("onnxEp", "gpu");
+	if (config.tracking.onnxEp == "directml")
+		config.tracking.onnxEp= "gpu";
 
 	const json& os= j.value("osc", json::object());
 	config.osc.enabled= os.value("enabled", true);

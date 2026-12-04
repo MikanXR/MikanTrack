@@ -38,7 +38,19 @@ cd build/Release && ./MikanTrack.exe --list-tests | awk '/^self-tests:/{f=1;next
 
 The full batch takes about 15 seconds and prints nothing but `done` when everything passes. For a failing flag, read its `.log` in the same directory.
 
-Side effects of a batch run: each test overwrites its own `.log` next to the exe, and six of them write scratch files under `%TEMP%`:
+On Linux the binary is `build/bin/MikanTrack`, and the same batch runs from that folder:
+
+```bash
+cd build/bin && ./MikanTrack --list-tests | awk '/^self-tests:/{f=1;next} /^[a-z]/{f=0} f && $1 ~ /^--/{print $1}' | while read -r flag; do ./MikanTrack "$flag" >/dev/null 2>&1 || echo "FAIL $flag"; done; echo done
+```
+
+Every self-test runs on Linux and the list is the same. Three tests check the platform's own side of a seam:
+
+- `--test-imudiscovery` runs the discovery worker over the manager that finds no device, and its timing assertions hold the same
+- `--test-video-privacy` checks the streaming program names of the platform it runs on (`obs64.exe` and the Streamlabs executables on Windows, `obs` on Linux)
+- `--test-charuco`'s ONNX smoke check starts the pipeline on the CPU provider
+
+Side effects of a batch run: each test overwrites its own `.log` next to the exe, and six of them write scratch files under the system temp folder (`%TEMP%`, or `/tmp` on Linux):
 - `mikan-test-replay.jsonl` with its `.face.jsonl` sidecar
 - `mikan-test-faceprofiles/`
 - `mikan_framerecorder_test/`
@@ -82,7 +94,7 @@ Nothing touches a project folder, a saved config, or any recording.
 
 - `--test-imufilter`: `ImuOrientationFilter`, the orientation EKF, in cases (a) through (q). Static gravity-only bias learning including the deliberately unobservable gravity-axis component, the same case aided by vision, sustained rotation tracking, the accelerometer motion gate, yaw observability before and after vision, the mounting calibration round trip, motion-based arm-axis recovery, the two-motion mounting solve, twist gating, the gyro bias bound, the axial residual as a mounting-roll health check, pose-averaging the mounting, yaw covariance re-inflating while coasting, palmar-side temporal stability, flip hysteresis, and the curl strength gate.
 
-- `--test-imudiscovery`: the invariant that `ImuService` device discovery never blocks its caller, since `ImuService::update()` runs on the vision thread. Asserts startup under 50 ms, worst single update under 20 ms, shutdown joining within 3 s, and a clean restart cycle. Hardware-independent by design: HID enumeration runs whether or not a controller is paired. See the known flake below.
+- `--test-imudiscovery`: the invariant that `ImuService` device discovery never blocks its caller, since `ImuService::update()` runs on the vision thread. Asserts startup under 50 ms, worst single update under 20 ms, shutdown joining within 3 s, and a clean restart cycle. Hardware-independent by design: HID enumeration runs whether or not a controller is paired, and on Linux the worker runs over a manager that finds no device. See the known flake below.
 
 ### Calibration
 
@@ -124,7 +136,7 @@ Nothing touches a project folder, a saved config, or any recording.
 
 - `--test-webcam-table`: the lens a camera gets without a calibration. USB ids read from a device path in either case and refused for one that is not USB, the shipped table loading with every listed camera resolving at a size it lists, a calibrated size returned as stored, a size the table lacks scaled from the largest calibration of its aspect ratio, no match for another aspect ratio or an unlisted camera, a malformed table failing its load, the nominal pinhole's field of view, centre and zero distortion, and the intrinsics source through a config save and load with a config that lacks the key reading as calibrated.
 
-- `--test-video-privacy`: the camera video rule without a window (`src/UI/VideoPrivacy.h`). `VideoPrivacyState`: every camera starts hidden, the user's choice shows one camera alone, a calibration grant shows its camera or every camera without becoming a choice and ends with the grant, and a choice clears for a changed device name, a changed camera count and a reset. `makePixelatedPreview`: the output size, every block one color, a lone bright pixel averaged away, and the empty cases. `matchStreamingProcessName`: the OBS and Streamlabs executable names in any letter case and near misses refused. It also polls `StreamingSoftwareWatch` once and logs what is running.
+- `--test-video-privacy`: the camera video rule without a window (`src/UI/VideoPrivacy.h`). `VideoPrivacyState`: every camera starts hidden, the user's choice shows one camera alone, a calibration grant shows its camera or every camera without becoming a choice and ends with the grant, and a choice clears for a changed device name, a changed camera count and a reset. `makePixelatedPreview`: the output size, every block one color, a lone bright pixel averaged away, and the empty cases. `matchStreamingProcessName`: the platform's own process names (the OBS and Streamlabs executables on Windows, `obs` on Linux) in any letter case and near misses refused. It also polls `StreamingSoftwareWatch` once and logs what is running.
 
 - `--test-stage-view`: what the Stage View shows, through the pure `decideStageViewContent` and `resolveStageViewContent`. Following a camera lane's stage shows that camera and following a scene stage or nothing shows the scene. The cameras and scene modes hold one body whatever the selection. The split mode draws both, with the selection's camera beside the whole scene on a camera stage and every camera beside the stage's scene otherwise. A camera wizard shows every camera alone in every mode, and the four mode names round-trip through `getModeName` and `parseMode`.
 
@@ -161,7 +173,7 @@ Nothing touches a project folder, a saved config, or any recording.
 
 These need a device physically connected to mean anything, so they stay out of the batch:
 
-- `--test-joycon`: Joy-Con sample decode against hand-built report bytes with known values, then live HID streaming.
+- `--test-joycon`: Joy-Con sample decode against hand-built report bytes with known values, then live HID streaming. On Linux, which has no Joy-Con backend, it logs that the backend is unavailable with `SKIPPING` and exits 0, as `--test-imuaxes` does.
 
 - `--audio-probe [seconds] [--device name] [--gate dbfs] [--gain db]`: runs the microphone mouth stage on a capture device for a few seconds and reports the level, the gate, the backend's info line and run time, the frames per second, and the dominant viseme of each polled frame, then runs the calibration wizard's capture tap for a second and reports the samples collected, the calibration frames that passed the gate, and the gate the clip suggests, passing when the device opened, the backend is ready, frames arrived, and the tap collected at least half a second. A `--gate` under the room's noise floor makes the backend run in a quiet room, which is how the chain is checked without speaking.
 
@@ -240,7 +252,7 @@ Worth knowing before relying on a green batch:
 
 - `VisionThread` orchestration. `--test-replay` reproduces its call sequence in a single-threaded test, so the sequencing is covered but the threading, the frame-pop path, the hitch watchdog, and the config-refresh handling are not.
 
-- Video capture. Nothing under `src/Video` (the WMF backend, device enumeration, mode selection) has a test.
+- Video capture. Nothing under `src/Video` (the WMF and V4L2 backends, device enumeration, mode selection) has a test.
 
 - Inference itself. `PalmDetector`, `HandLandmarkModel`, `SsdAnchors`, and `OnnxSession` are exercised only as a startup smoke check by `--test-charuco`, and only `--test-posemodel` numerically checks a decode, on the body models. Every hand-side test starts from landmarks that a test fixture generated, not from a model.
 

@@ -203,7 +203,7 @@ bool runModelPass(const char* tag, const TrackingReplay& replay, const std::stri
 	trackerConfig.frameDivider= frameDivider;
 	trackerConfig.detectorIntervalFrames= profile.bodyPose.detectorIntervalFrames;
 	BodyPoseTracker tracker;
-	if (!tracker.load("models", "directml", trackerConfig))
+	if (!tracker.load("models", "gpu", trackerConfig))
 	{
 		MIKAN_LOG_ERROR(tag) << "Failed to load the whole-body model (models/rtmw3d_wholebody.onnx)";
 		return false;
@@ -861,7 +861,7 @@ struct RtmFaceCandidate
 {
 	RtmPoseModel model;
 
-	bool load(const std::string& path) { return model.load(path, "directml"); }
+	bool load(const std::string& path) { return model.load(path, "gpu"); }
 	const char* activeEp() const { return model.activeEp(); }
 	int signalCount() const { return 1; }
 	const char* signalName(int) const { return "eyelid ring area over its span squared"; }
@@ -922,7 +922,7 @@ struct MediaPipeFaceCandidate
 
 	bool load(const std::string& meshPath, const std::string& blendshapePath)
 	{
-		if (!mesh.create(meshPath, "directml") || !blendshapes.create(blendshapePath, "directml"))
+		if (!mesh.create(meshPath, "gpu") || !blendshapes.create(blendshapePath, "gpu"))
 			return false;
 		landmarkOutput= mesh.findOutputByLastDim(kLandmarkCount * 3);
 		inputBuffer.resize((size_t)kInputSize * kInputSize * 3);
