@@ -78,7 +78,7 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 - `MIKAN_COMMON_COREAPP_SOURCES`: `Logger`, `ThreadUtils`, `WorkerThread`, `MikanProfiler.h`
 - `MIKAN_COMMON_MATH_SOURCES`: `MathUtility`, `MathGLM`, `Transform.h`, compiled against the `thirdparty/glm` submodule
 - `MIKAN_COMMON_APP_SOURCES`: `FrameTimer`, `AutomationSocket`, `AutomationProtocol`
-- `MIKAN_COMMON_OPENCV_SOURCES`: `OpenCVFwd.h`, `MathOpenCV`, `MathTypeConversion`, compiled against the OpenCV pack under `deps/`
+- `MIKAN_COMMON_OPENCV_SOURCES`: `OpenCVFwd.h`, `MathOpenCV`, `MathTypeConversion`, `CameraMath`, compiled against the OpenCV pack under `deps/`
 - `MIKAN_COMMON_VIDEO_SOURCES`: the video device interfaces
 - `MIKAN_COMMON_WMFVIDEO_SOURCES`: the Media Foundation capture backend
 
