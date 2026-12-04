@@ -502,6 +502,10 @@ void SetupFlow::updateCameraSelectionPrompt()
 			}
 		}
 		ImGui::PushTextWrapPos(k_promptWrapWidth);
+		// A controller the system refuses this user reads as not connected
+		// above, and this dialog is modal, so the way to grant access is here
+		SettingsPanels::drawImuDeviceAccessNotice(m_mainWindow->getDeviceAccessInstaller(),
+												  visionThread->getImuRefusedDevices());
 		ImGui::TextDisabled("%s", locText("setupFlow.pairingHint"));
 		ImGui::PopTextWrapPos();
 	}

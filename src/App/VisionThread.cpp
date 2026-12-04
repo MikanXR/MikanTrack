@@ -401,6 +401,12 @@ ImuSideStatus VisionThread::getImuSideStatus(eHandSide side) const
 	return m_imuStatus[(int)side];
 }
 
+std::vector<ImuRefusedDevice> VisionThread::getImuRefusedDevices() const
+{
+	std::lock_guard<std::mutex> lock(m_imuMutex);
+	return m_imuRefusedDevices;
+}
+
 void VisionThread::requestRecordingStart(const std::string& filePath)
 {
 	{
@@ -1263,6 +1269,8 @@ void VisionThread::serviceImuRequests()
 		m_imuService->beginBiasCalibration();
 	if (m_bImuBiasCancelRequested.exchange(false))
 		m_imuService->cancelBiasCalibration();
+	if (m_bImuDiscoveryRequested.exchange(false))
+		m_imuService->requestDiscovery();
 }
 
 void VisionThread::serviceImuMountingCapture()
@@ -1288,6 +1296,7 @@ void VisionThread::publishImuStatus()
 	std::lock_guard<std::mutex> lock(m_imuMutex);
 	for (int sideIndex= 0; sideIndex < 2; ++sideIndex)
 		m_imuStatus[sideIndex]= m_imuService->getSideStatus((eHandSide)sideIndex);
+	m_imuRefusedDevices= m_imuService->getRefusedDevices();
 }
 
 void VisionThread::runBodySolveStage(IterationState& iteration)

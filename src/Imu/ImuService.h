@@ -239,6 +239,10 @@ public:
 
 	ImuSideStatus getSideStatus(eHandSide side) const;
 
+	// The devices the last adopted discovery found present and could not open
+	// for lack of permission. Read on the thread that calls update().
+	const std::vector<ImuRefusedDevice>& getRefusedDevices() const { return m_refusedDevices; }
+
 	// The most recent mounting capture for one side, with the quality numbers
 	// it was built from. Retained because those numbers were previously
 	// discarded the moment the wizard closed, leaving no way to judge a bad
@@ -284,6 +288,7 @@ private:
 	uint32_t m_motionEpoch= 0;
 	MountingCaptureResult m_lastCapture[2];
 	int m_rescanCooldownFrames= 0;
+	std::vector<ImuRefusedDevice> m_refusedDevices;
 
 	std::thread m_discoveryThread;
 	mutable std::mutex m_discoveryMutex;
@@ -293,6 +298,7 @@ private:
 	// Worker -> vision thread handoff (guarded by m_discoveryMutex; the lock
 	// is only ever held for the swap, never across the blocking calls)
 	std::vector<std::shared_ptr<IImuDevice>> m_discoveredDevices;
+	std::vector<ImuRefusedDevice> m_discoveredRefusedDevices;
 	bool m_bDiscoveryResultReady= false;
 	std::vector<std::shared_ptr<IImuDevice>> m_reopenRequests;
 	std::vector<std::string> m_reopenCompletedPaths;

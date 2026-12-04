@@ -259,10 +259,13 @@ file(GLOB UTILITY_SRC      ${ROOT_DIR}/src/Utility/*.h      ${ROOT_DIR}/src/Util
 file(GLOB MATH_SRC         ${ROOT_DIR}/src/Math/*.h         ${ROOT_DIR}/src/Math/*.cpp)
 file(GLOB VIDEO_SRC        ${ROOT_DIR}/src/Video/*.h        ${ROOT_DIR}/src/Video/*.cpp)
 file(GLOB IMU_SRC          ${ROOT_DIR}/src/Imu/*.h          ${ROOT_DIR}/src/Imu/*.cpp)
-# The Joy-Con backend reads the Windows HID API, so a Linux build has no IMU backend
-set(IMU_JOYCON_SRC)
+# The Joy-Con backend's transport and enumeration are per platform: the Win32
+# files read the Windows HID API, the Linux files the hidraw nodes
+file(GLOB IMU_JOYCON_SRC   ${ROOT_DIR}/src/Imu/Joycon/*.h   ${ROOT_DIR}/src/Imu/Joycon/*.cpp)
 if(WIN32)
-    file(GLOB IMU_JOYCON_SRC ${ROOT_DIR}/src/Imu/Joycon/*.h ${ROOT_DIR}/src/Imu/Joycon/*.cpp)
+    list(FILTER IMU_JOYCON_SRC EXCLUDE REGEX "Linux\\.cpp$")
+else()
+    list(FILTER IMU_JOYCON_SRC EXCLUDE REGEX "Win32\\.cpp$")
 endif()
 file(GLOB CALIBRATION_SRC  ${ROOT_DIR}/src/Calibration/*.h  ${ROOT_DIR}/src/Calibration/*.cpp)
 file(GLOB VISION_SRC       ${ROOT_DIR}/src/Vision/*.h       ${ROOT_DIR}/src/Vision/*.cpp)
@@ -362,6 +365,7 @@ target_include_directories(MikanTrack PRIVATE
     ${MIKAN_COMMON_ONNX_INCLUDE_DIR}
     ${MIKAN_COMMON_CAPTURE_INCLUDE_DIR}
     ${ROOT_DIR}/src/Imu
+    ${ROOT_DIR}/src/Imu/Joycon
     ${ROOT_DIR}/src/Calibration
     ${ROOT_DIR}/src/Vision
     ${ROOT_DIR}/src/Tracking
@@ -402,7 +406,6 @@ target_link_libraries(MikanTrack PRIVATE
 )
 
 if(WIN32)
-    target_include_directories(MikanTrack PRIVATE ${ROOT_DIR}/src/Imu/Joycon)
     target_link_libraries(MikanTrack PRIVATE
         # Media Foundation (webcam capture)
         mfplat mf mfuuid mfreadwrite wmcodecdspuuid

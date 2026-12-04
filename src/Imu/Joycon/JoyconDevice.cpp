@@ -3,13 +3,6 @@
 #include <chrono>
 #include <cstring>
 
-#include <windows.h>
-
-extern "C"
-{
-#include <hidsdi.h>
-}
-
 #include "Logger.h"
 #include "MikanProfiler.h"
 
@@ -28,6 +21,9 @@ static constexpr double k_imuSampleSpacingMs= 5.0;
 // Neutral rumble payload every output report has to carry
 static const unsigned char k_neutralRumble[8]= {0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40};
 
+// How long one read waits, so a silent controller doesn't wedge shutdown
+static constexpr int k_readTimeoutMs= 200;
+
 static double nowSteadyMs()
 {
 	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -39,9 +35,10 @@ bool JoyconDevice::isSupportedProductId(unsigned short productId)
 		productId == k_productIdProController;
 }
 
-JoyconDevice::JoyconDevice(const std::string& devicePath, unsigned short productId)
+JoyconDevice::JoyconDevice(const std::string& devicePath, unsigned short productId, bool bHostManaged)
 	: m_devicePath(devicePath)
 	, m_productId(productId)
+	, m_bHostManaged(bHostManaged)
 	, m_sampleQueue(256)
 {
 	switch (productId)
@@ -100,7 +97,7 @@ bool JoyconDevice::sendRumbleKeepalive()
 bool JoyconDevice::sendOutputReport(unsigned char reportId, int subcommand, const unsigned char* args,
 									int argCount)
 {
-	if (m_handle == nullptr || m_outputReportLength == 0)
+	if (!m_bOpen || m_outputReportLength == 0)
 		return false;
 
 	std::vector<unsigned char> buffer(m_outputReportLength, 0);
@@ -115,22 +112,7 @@ bool JoyconDevice::sendOutputReport(unsigned char reportId, int subcommand, cons
 			buffer[11 + i]= args[i];
 	}
 
-	// Overlapped write (the handle is opened FILE_FLAG_OVERLAPPED)
-	OVERLAPPED overlapped= {};
-	overlapped.hEvent= ::CreateEvent(nullptr, TRUE, FALSE, nullptr);
-	if (overlapped.hEvent == nullptr)
-		return false;
-
-	DWORD written= 0;
-	bool bSuccess= ::WriteFile((HANDLE)m_handle, buffer.data(), (DWORD)buffer.size(), &written, &overlapped) != FALSE;
-	if (!bSuccess && ::GetLastError() == ERROR_IO_PENDING)
-		bSuccess= ::WaitForSingleObject(overlapped.hEvent, 200) == WAIT_OBJECT_0 &&
-			::GetOverlappedResult((HANDLE)m_handle, &overlapped, &written, FALSE) != FALSE;
-	if (!bSuccess)
-		::CancelIo((HANDLE)m_handle);
-
-	::CloseHandle(overlapped.hEvent);
-	return bSuccess;
+	return writeReport(buffer);
 }
 
 bool JoyconDevice::open()
@@ -138,53 +120,40 @@ bool JoyconDevice::open()
 	if (m_bOpen)
 		return true;
 
-	HANDLE handle= ::CreateFileA(m_devicePath.c_str(), GENERIC_READ | GENERIC_WRITE,
-								 FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-								 FILE_FLAG_OVERLAPPED, nullptr);
-	if (handle == INVALID_HANDLE_VALUE)
-	{
-		MIKAN_LOG_ERROR("JoyconDevice::open")
-			<< m_friendlyName << ": CreateFile failed (" << ::GetLastError()
-			<< ") - is the controller paired and not claimed by another app?";
+	if (!openTransport())
 		return false;
-	}
 
-	// Report lengths come from the HID caps (Windows requires writes/reads of
-	// exactly these sizes, zero padded)
-	PHIDP_PREPARSED_DATA preparsed= nullptr;
-	if (!HidD_GetPreparsedData(handle, &preparsed))
-	{
-		MIKAN_LOG_ERROR("JoyconDevice::open") << m_friendlyName << ": HidD_GetPreparsedData failed";
-		::CloseHandle(handle);
-		return false;
-	}
-	HIDP_CAPS caps= {};
-	const bool bHaveCaps= HidP_GetCaps(preparsed, &caps) == HIDP_STATUS_SUCCESS;
-	HidD_FreePreparsedData(preparsed);
-	if (!bHaveCaps)
-	{
-		MIKAN_LOG_ERROR("JoyconDevice::open") << m_friendlyName << ": HidP_GetCaps failed";
-		::CloseHandle(handle);
-		return false;
-	}
-
-	m_handle= handle;
-	m_inputReportLength= caps.InputReportByteLength;
-	m_outputReportLength= caps.OutputReportByteLength;
 	m_packetCounter= 0;
 	m_bOpen= true;
 	m_bStopRequested= false;
 
+	// A controller the system's own driver runs is only read. That driver has
+	// already switched the IMU and the report mode on, and it talks to the
+	// controller in a strict order of its own: subcommands from here while it
+	// sets a controller up break its handshake, and the controller drops off
+	// and reconnects.
+	if (m_bHostManaged)
+	{
+		m_readThread= std::thread([this]() { readThreadLoop(); });
+
+		MIKAN_LOG_INFO("JoyconDevice::open")
+			<< m_friendlyName << " opened for reading, run by the system's driver (input report "
+			<< m_inputReportLength << " bytes)";
+		return true;
+	}
+
 	// Handshake. Order matters: leave shipment low-power mode FIRST (a
 	// controller still in it sleeps aggressively no matter what else we do),
 	// then enable the IMU, then switch to the report mode that carries it.
+	// The controller needs a beat between subcommands.
+	const std::chrono::milliseconds subcommandSpacing(30);
 	const unsigned char disableShipmentMode= 0x00;
 	const unsigned char enableImu= 0x01;
 	const unsigned char reportMode= 0x30;
 	sendSubcommand(0x08, &disableShipmentMode, 1);
-	::Sleep(30); // the controller needs a beat between subcommands
+	std::this_thread::sleep_for(subcommandSpacing);
 	const bool bImuEnabled= sendSubcommand(0x40, &enableImu, 1);
-	::Sleep(30);
+	std::this_thread::sleep_for(subcommandSpacing);
 	const bool bModeSet= sendSubcommand(0x03, &reportMode, 1);
 	if (!bImuEnabled || !bModeSet)
 	{
@@ -195,7 +164,7 @@ bool JoyconDevice::open()
 
 	// Player LED: 1 for the left wrist, 2 for the right. Purely so a glance
 	// at the controllers tells you which one the app thinks is which.
-	::Sleep(30);
+	std::this_thread::sleep_for(subcommandSpacing);
 	const unsigned char playerLight= m_side == eImuSide::Right ? 0x02 : 0x01;
 	sendSubcommand(0x30, &playerLight, 1);
 
@@ -210,17 +179,12 @@ bool JoyconDevice::open()
 void JoyconDevice::close()
 {
 	m_bStopRequested= true;
-	if (m_handle != nullptr)
-		::CancelIoEx((HANDLE)m_handle, nullptr); // unblock a pending read
+	cancelTransportRead();
 
 	if (m_readThread.joinable())
 		m_readThread.join();
 
-	if (m_handle != nullptr)
-	{
-		::CloseHandle((HANDLE)m_handle);
-		m_handle= nullptr;
-	}
+	closeTransport();
 	m_bOpen= false;
 	m_bStreaming= false;
 	m_sampleRateHz= 0.f;
@@ -231,9 +195,6 @@ void JoyconDevice::readThreadLoop()
 	MIKAN_PROFILE_THREAD("JoyconRead");
 
 	std::vector<unsigned char> report(m_inputReportLength, 0);
-	HANDLE readEvent= ::CreateEvent(nullptr, TRUE, FALSE, nullptr);
-	if (readEvent == nullptr)
-		return;
 
 	int samplesThisSecond= 0;
 	double rateWindowStartMs= nowSteadyMs();
@@ -247,45 +208,23 @@ void JoyconDevice::readThreadLoop()
 
 	while (!m_bStopRequested)
 	{
-		if (nowSteadyMs() - lastKeepaliveMs >= kKeepaliveIntervalMs)
+		// The system's driver keeps a controller it runs awake
+		if (!m_bHostManaged && nowSteadyMs() - lastKeepaliveMs >= kKeepaliveIntervalMs)
 		{
 			sendRumbleKeepalive();
 			lastKeepaliveMs= nowSteadyMs();
 		}
 
-		OVERLAPPED overlapped= {};
-		overlapped.hEvent= readEvent;
-		::ResetEvent(readEvent);
-
-		DWORD bytesRead= 0;
-		bool bSuccess= ::ReadFile((HANDLE)m_handle, report.data(), (DWORD)report.size(), &bytesRead,
-								  &overlapped) != FALSE;
-		if (!bSuccess)
-		{
-			if (::GetLastError() != ERROR_IO_PENDING)
-				break;
-
-			// 200ms timeout so a silent controller doesn't wedge shutdown
-			const DWORD waitResult= ::WaitForSingleObject(readEvent, 200);
-			if (waitResult == WAIT_TIMEOUT)
-			{
-				::CancelIo((HANDLE)m_handle);
-				continue;
-			}
-			if (waitResult != WAIT_OBJECT_0 ||
-				!::GetOverlappedResult((HANDLE)m_handle, &overlapped, &bytesRead, FALSE))
-			{
-				break;
-			}
-		}
+		// A failed read means the controller is gone: stop streaming, and the
+		// service's silence check reopens it
+		const int bytesRead= readReport(report.data(), report.size(), k_readTimeoutMs);
+		if (bytesRead < 0)
+			break;
 
 		// Only the full-mode report carries IMU data (the controller also
 		// emits 0x3F button-only reports before the mode switch takes)
-		if (bytesRead < (DWORD)(k_imuFirstSampleOffset + k_imuSampleStride * k_imuSampleCount) ||
-			report[0] != 0x30)
-		{
+		if (bytesRead < k_imuFirstSampleOffset + k_imuSampleStride * k_imuSampleCount || report[0] != 0x30)
 			continue;
-		}
 
 		MIKAN_PROFILE_SCOPE("Joycon report");
 		const double arrivalMs= nowSteadyMs();
@@ -325,7 +264,6 @@ void JoyconDevice::readThreadLoop()
 		}
 	}
 
-	::CloseHandle(readEvent);
 	m_bStreaming= false;
 }
 

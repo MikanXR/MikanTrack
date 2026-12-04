@@ -138,6 +138,7 @@ tools/run_selftests.sh build/Release
 - `--test-bonecalib`: hand bone calibration from triangulated landmarks
 - `--test-charuco`: Charuco board finder + synthetic intrinsics recovery
 - `--test-deskhand`: desk-plane hand calibration: bones from one camera, flatness gates, lift depth scale
+- `--test-deviceaccess`: device access installer: pkexec exit mapping, argument list, manual commands
 - `--test-dump`: diagnostic dump writer + schema
 - `--test-extrinsics`: Aruco marker pose + table-plane raycast
 - `--test-framerecorder`: raw frame recording: round trip, naming, overflow drops
@@ -168,8 +169,8 @@ tools/run_selftests.sh build/Release
 ### Hardware (need a camera or controller physically connected to mean anything)
 
 - `--audio-probe [seconds] [--device name] [--gate dbfs] [--gain db]`: live microphone mouth stage: devices, level, gate, the backend's info line, frames per second with their dominant visemes, and the calibration wizard's capture tap
-- `--test-imuaxes`: live Joy-Con axis convention measurement (Windows, skips elsewhere)
-- `--test-joycon`: Joy-Con sample decode + live HID streaming (Windows, skips elsewhere)
+- `--test-imuaxes [seconds]`: live Joy-Con axis convention measurement, collecting for 30 seconds unless given
+- `--test-joycon`: Joy-Con sample decode + live HID streaming, plus on Linux the refused-node enumeration over a temp tree
 - `--test-posemodel`: body pose ONNX models load + match the reference decode
 - `--test-vrm-samples`: the shipped VRoid sample avatars load with full humanoid maps (needs `models/avatars/`)
 

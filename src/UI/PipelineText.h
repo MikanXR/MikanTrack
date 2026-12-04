@@ -10,7 +10,8 @@
 // status text expanded from its key and numbers, and the state's color and dot
 namespace PipelineText
 {
-// A key ending in "Fmt" is expanded with the text's numbers; any other key
+// A key ending in "Fmt" is expanded with the text's name when it has one, and
+// with its numbers otherwise; any other key
 // is looked up as it is. Empty for an empty text.
 std::string format(const StageText& text);
 

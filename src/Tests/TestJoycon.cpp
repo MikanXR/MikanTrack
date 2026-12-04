@@ -1,10 +1,86 @@
 #include "TestCommon.h"
 
-// The Joy-Con backend reads the Windows HID API. On another platform the test
-// reports itself unavailable and skips.
-#if defined(_WIN32)
 #include "JoyconDevice.h"
 #include "JoyconDeviceManager.h"
+
+#if defined(__linux__)
+#include <filesystem>
+#include <fstream>
+
+#include <unistd.h>
+
+// Enumeration over a hidraw tree built in a temp folder: one Joy-Con node the
+// user may open and one with no permissions, which must be left out and
+// remembered as refused, then found once access is granted
+static int runRefusedNodeCheck()
+{
+	namespace fs= std::filesystem;
+
+	if (::geteuid() == 0)
+	{
+		MIKAN_LOG_WARNING("test-joycon") << "(c) running as root, which no node refuses; SKIPPING";
+		return 0;
+	}
+
+	const fs::path root= fs::temp_directory_path() / ("mikantrack-test-joycon-" + std::to_string(::getpid()));
+	const fs::path classDir= root / "class";
+	const fs::path deviceDir= root / "dev";
+	std::error_code error;
+	fs::remove_all(root, error);
+
+	auto makeNode= [&](const std::string& nodeName, const std::string& hidId, const std::string& hidName,
+					   fs::perms permissions) {
+		fs::create_directories(classDir / nodeName / "device");
+		std::ofstream(classDir / nodeName / "device" / "uevent")
+			<< "DRIVER=nintendo\nHID_ID=" << hidId << "\nHID_NAME=" << hidName << "\n";
+		fs::create_directories(deviceDir);
+		std::ofstream(deviceDir / nodeName) << "";
+		fs::permissions(deviceDir / nodeName, permissions);
+	};
+	makeNode("hidraw7", "0005:0000057E:00002006", "Joy-Con (L)", fs::perms::owner_read | fs::perms::owner_write);
+	makeNode("hidraw8", "0005:0000057E:00002007", "Joy-Con (R)", fs::perms::none);
+	// Another vendor's node, refused too, which must not be reported
+	makeNode("hidraw9", "0003:0000187C:00000529", "Some Keyboard", fs::perms::none);
+
+	const std::string openablePath= (deviceDir / "hidraw7").string();
+	const std::string refusedPath= (deviceDir / "hidraw8").string();
+
+	int result= 0;
+	{
+		JoyconDeviceManager manager(classDir.string(), deviceDir.string());
+		// Two passes: the refused node is warned about in the first alone
+		manager.refreshConnectedDevices();
+		manager.refreshConnectedDevices();
+
+		const std::vector<ImuRefusedDevice> refused= manager.getRefusedDevices();
+		MIKAN_LOG_INFO("test-joycon")
+			<< "(c) fake tree: " << manager.getDeviceCount() << " device(s), " << refused.size() << " refused"
+			<< (refused.empty() ? std::string() : " (" + refused[0].displayName + " at " + refused[0].devicePath + ")");
+		if (manager.getDeviceCount() != 1 ||
+			std::string(manager.getDeviceByIndex(0)->getDevicePath()) != openablePath || refused.size() != 1 ||
+			refused[0].devicePath != refusedPath || refused[0].displayName != "Joy-Con (R)")
+		{
+			MIKAN_LOG_ERROR("test-joycon") << "(c) FAILED: the refused node must be left out and remembered by name";
+			result= 1;
+		}
+
+		// Granting access makes it a device and clears the refusal
+		fs::permissions(deviceDir / "hidraw8", fs::perms::owner_read | fs::perms::owner_write);
+		manager.refreshConnectedDevices();
+		MIKAN_LOG_INFO("test-joycon")
+			<< "(c) after granting access: " << manager.getDeviceCount() << " device(s), "
+			<< manager.getRefusedDevices().size() << " refused";
+		if (manager.getDeviceCount() != 2 || !manager.getRefusedDevices().empty())
+		{
+			MIKAN_LOG_ERROR("test-joycon") << "(c) FAILED: a node granted access must be found";
+			result= 1;
+		}
+	}
+
+	fs::remove_all(root, error);
+	return result;
+}
+#endif
 
 static int runJoyconTest(const TestArgs& args)
 {
@@ -56,7 +132,7 @@ static int runJoyconTest(const TestArgs& args)
 		if (deviceCount == 0)
 		{
 			MIKAN_LOG_WARNING("test-joycon")
-				<< "No Joy-Cons paired. Pair them in Windows Bluetooth settings first "
+				<< "No Joy-Cons paired. Pair them in the system's Bluetooth settings first "
 				   "(hold the small sync button on the rail until the lights run), then rerun.";
 		}
 
@@ -127,17 +203,16 @@ static int runJoyconTest(const TestArgs& args)
 		manager.shutdown();
 	}
 
+#if defined(__linux__)
+	// (c) A controller whose node the user may not open
+	if (runRefusedNodeCheck() != 0)
+		result= 1;
+#endif
+
 	if (result == 0)
 		MIKAN_LOG_INFO("test-joycon") << "Joy-Con checks passed";
 
 	return result;
 }
-#else
-static int runJoyconTest(const TestArgs&)
-{
-	MIKAN_LOG_WARNING("test-joycon") << "The Joy-Con backend is not available on this platform; SKIPPING";
-	return 0;
-}
-#endif
 
 MIKAN_REGISTER_TEST("--test-joycon", "Joy-Con sample decode + live HID streaming", eTestCategory::Hardware, runJoyconTest);

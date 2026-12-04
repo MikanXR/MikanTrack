@@ -151,6 +151,7 @@ The Pipeline strip's stages and the selection the Inspector follows. A stage is 
 - `pipeline pin <stage>`: pins the stage as a double-click on its box does and answers its window id, `pin.<stage>`, which `gui float` and `gui viewports` use
 - `pipeline unpin <stage>|all`: closes that stage's pinned window, or all of them
 - `pipeline pinned`: one pinned stage per line, or `none`
+- `pipeline access`: the IMU controllers present that this user may not open, live whatever frame is shown (`refused <n>`, then `device <path> <name>` for each), then the device access installer's state: `installer unsupported` off Linux, `installer running` while `pkexec` runs, or `installer <result> exit <code>` with the last result one of `none`, `succeeded`, `dismissed`, `notAuthorized`, `pkexecMissing`, `ruleFileMissing`, `failed`. Read only: no verb starts the installer, which asks for a password. `pipeline status imu` names the first refused controller in its reason
 - `pipeline pov`: the scene's point of view (`pov free|<cameraIndex> matched yes|no`, the index counted from 0) and every choice with its availability (`choices free 0:available 1:noExtrinsics ...`)
 - `pipeline pov free|<cameraIndex>`: sets it, with an error naming the reason for a camera that cannot be looked through
 - `pipeline chain`: the chain selected in the Retarget stage's settings, by its id (`torso`, `head`, `leftArm`, `rightArm`, `leftHand`, `rightHand`, the chain block's keys)

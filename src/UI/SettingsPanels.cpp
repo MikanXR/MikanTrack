@@ -14,6 +14,7 @@
 #include "App.h"
 #include "AppConfig.h"
 #include "BodyPoseTracker.h" // eBodyPoseBackend
+#include "DeviceAccessInstaller.h"
 #include "FaceService.h"
 #include "HandFusion.h"
 #include "HandPoseModel.h"
@@ -997,6 +998,84 @@ void SettingsPanels::drawMountingCalibrationControl(const TrackingSectionContext
 	ImGui::SetItemTooltip("%s", locText("trackingPanel.calibrateMountingTooltip"));
 
 	ImGui::EndDisabled();
+}
+
+void SettingsPanels::drawImuDeviceAccessNotice(const TrackingSectionContext& context)
+{
+	const ImuReadout& imu= *context.imu;
+	if (!context.config->imu.enabled || imu.bReplay)
+		return;
+
+	drawImuDeviceAccessNotice(context.deviceAccess, imu.refusedDevices);
+}
+
+void SettingsPanels::drawImuDeviceAccessNotice(DeviceAccessInstaller* installer,
+											   const std::vector<ImuRefusedDevice>& refusedDevices)
+{
+	if (installer == nullptr || !DeviceAccessInstaller::isSupported() || refusedDevices.empty())
+		return;
+
+	const ImVec4 attentionColor(1.f, 0.4f, 0.4f, 1.f);
+	for (const ImuRefusedDevice& device : refusedDevices)
+	{
+		const std::string& name= device.displayName.empty() ? device.devicePath : device.displayName;
+		ImGui::PushStyleColor(ImGuiCol_Text, attentionColor);
+		ImGui::TextWrapped("%s", locFormat("stageInspector.imuAccessRefusedFmt", name.c_str()).c_str());
+		ImGui::PopStyleColor();
+	}
+	ImGui::TextWrapped("%s", locText("stageInspector.imuAccessExplain"));
+
+	if (installer->isRunning())
+	{
+		ImGui::BeginDisabled();
+		ImGui::Button(locLabel("stageInspector.imuAccessWaitingButton"), ImVec2(-1, 0));
+		ImGui::EndDisabled();
+		return;
+	}
+	if (ImGui::Button(locLabel("stageInspector.imuAccessGrantButton"), ImVec2(-1, 0)))
+	{
+		installer->start();
+		if (installer->isRunning())
+			return;
+	}
+
+	// A dismissed prompt returns to the button alone
+	std::string reason;
+	switch (installer->getLastResult())
+	{
+	case eDeviceAccessResult::None:
+	case eDeviceAccessResult::Dismissed:
+		return;
+	case eDeviceAccessResult::Succeeded:
+		// The notice goes once the controller opens. Until then the button
+		// stays, for a controller still refused after the rescan.
+		ImGui::TextWrapped("%s", locText("stageInspector.imuAccessGranted"));
+		return;
+	case eDeviceAccessResult::NotAuthorized:
+		reason= locText("stageInspector.imuAccessNotAuthorized");
+		break;
+	case eDeviceAccessResult::PkexecMissing:
+		reason= locText("stageInspector.imuAccessPkexecMissing");
+		break;
+	case eDeviceAccessResult::RuleFileMissing:
+		reason= locText("stageInspector.imuAccessRuleMissing");
+		break;
+	case eDeviceAccessResult::Failed:
+		reason= locFormat("stageInspector.imuAccessFailedFmt", installer->getLastExitCode());
+		break;
+	}
+
+	ImGui::PushStyleColor(ImGuiCol_Text, attentionColor);
+	ImGui::TextWrapped("%s", reason.c_str());
+	ImGui::PopStyleColor();
+	ImGui::TextWrapped("%s", locText("stageInspector.imuAccessManualPrompt"));
+	// Read-only, so the buffer is never written through
+	std::string commands= installer->getManualCommands();
+	const float height= ImGui::GetTextLineHeight() * 3.f + ImGui::GetStyle().FramePadding.y * 2.f + 4.f;
+	ImGui::InputTextMultiline("##imuAccessCommands", commands.data(), commands.size() + 1, ImVec2(-FLT_MIN, height),
+							  ImGuiInputTextFlags_ReadOnly);
+	if (ImGui::Button(locLabel("stageInspector.imuAccessCopyButton")))
+		ImGui::SetClipboardText(commands.c_str());
 }
 
 void SettingsPanels::drawWristReadoutSection(const TrackingSectionContext& context)

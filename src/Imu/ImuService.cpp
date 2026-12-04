@@ -52,11 +52,13 @@ void ImuService::shutdown()
 		m_bDiscoveryRequested= false;
 		m_bDiscoveryResultReady= false;
 		m_discoveredDevices.clear();
+		m_discoveredRefusedDevices.clear();
 		m_reopenRequests.clear();
 		m_reopenCompletedPaths.clear();
 	}
 
 	m_trackers.clear();
+	m_refusedDevices.clear();
 	if (m_deviceManager != nullptr)
 	{
 		m_deviceManager->shutdown();
@@ -137,7 +139,10 @@ void ImuService::discoveryLoop()
 		{
 			MIKAN_MT_LOG_WARNING("ImuService") << device->getFriendlyName() << " silent - reopening";
 			device->close();
-			device->open();
+			// A device the system has removed cannot be reopened. A discovery
+			// drops it, after which the service looks for the controller again.
+			if (!device->open() && device->isRemoved())
+				bDiscover= true;
 
 			std::lock_guard<std::mutex> lock(m_discoveryMutex);
 			m_reopenCompletedPaths.push_back(device->getDevicePath());
@@ -159,9 +164,11 @@ void ImuService::discoveryLoop()
 
 				devices.push_back(std::move(device));
 			}
+			std::vector<ImuRefusedDevice> refusedDevices= m_deviceManager->getRefusedDevices();
 
 			std::lock_guard<std::mutex> lock(m_discoveryMutex);
 			m_discoveredDevices= std::move(devices);
+			m_discoveredRefusedDevices= std::move(refusedDevices);
 			m_bDiscoveryResultReady= true;
 		}
 	}
@@ -178,6 +185,8 @@ void ImuService::adoptDiscoveryResults()
 		{
 			discovered= std::move(m_discoveredDevices);
 			m_discoveredDevices.clear();
+			m_refusedDevices= std::move(m_discoveredRefusedDevices);
+			m_discoveredRefusedDevices.clear();
 			m_bDiscoveryResultReady= false;
 			bHaveResult= true;
 		}

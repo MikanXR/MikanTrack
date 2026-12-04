@@ -228,8 +228,23 @@ cmake --build build --parallel
 cd build/bin && ./MikanTrack
 ```
 
-The Linux build has no Joy-Con wrist IMU backend and runs inference on the
-CPU.
+The Linux build runs inference on the CPU.
+
+To use Joy-Cons as wrist IMUs on Linux, pair them in the system's Bluetooth
+settings. The app opens their raw HID nodes, which a udev rule must grant to
+you. Steam's current rules do. Where no rule does, the IMU stage says the
+controller is connected and you have no access to it: select the stage and
+press Grant Access in its Inspector. The system asks for your password once,
+the app installs its own rule, and the controller opens without a restart.
+
+If that cannot run (no `pkexec`, or no password prompt in your session), the
+Inspector shows the commands to run instead. From the source checkout they are:
+
+```bash
+sudo cp resources/linux/70-mikantrack-joycon.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+sudo udevadm trigger --settle --subsystem-match=hidraw
+```
 
 `MikanTrack.exe --list-tests` lists every self-test and headless
 diagnostic tool, grouped by whether it needs hardware or an input file. Each

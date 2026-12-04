@@ -75,6 +75,14 @@ StageText text(const char* key, double a0= 0.0, double a1= 0.0, double a2= 0.0)
 	return out;
 }
 
+// A "Fmt" key whose one specifier is a %s filled by name
+StageText namedText(const char* key, const std::string& name)
+{
+	StageText out= text(key);
+	out.name= name;
+	return out;
+}
+
 StageStatus status(eStageState state, const StageText& value, const StageText& reason= StageText())
 {
 	StageStatus out;
@@ -273,6 +281,10 @@ StageStatus computeImu(const Inputs& in)
 		return inactive(text("valOff"), text("whyImuDisabled"));
 	if (isUnrecorded(in))
 		return notRecorded();
+	// A controller the user may not open reads as missing below, and the fix
+	// is the user's to make, so it is named ahead of every other reading
+	if (!in.imuRefusedDeviceNames.empty())
+		return notConfigured(text("valNoAccess"), namedText("whyImuAccessRefusedFmt", in.imuRefusedDeviceNames.front()));
 	const int connected= (in.imu[0].bConnected ? 1 : 0) + (in.imu[1].bConnected ? 1 : 0);
 	if (connected == 0)
 		return notConfigured(text("valImuCountFmt", 0, 2), text("whyImuNotConnected"));

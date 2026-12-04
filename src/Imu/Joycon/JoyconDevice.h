@@ -11,6 +11,11 @@
 
 // Nintendo Switch Joy-Con over Bluetooth HID.
 //
+// The protocol below is platform-neutral and lives in JoyconDevice.cpp. The
+// transport under it (open, write one output report, read one input report
+// with a timeout, close) is per platform: JoyconDeviceWin32.cpp over the
+// Windows HID API, JoyconDeviceLinux.cpp over a hidraw node.
+//
 // Protocol (per dekuNukem/Nintendo_Switch_Reverse_Engineering):
 //   OUTPUT report 0x01: [0]=0x01 (report id) [1]=packet counter (wraps 0-F)
 //     [2..9]=rumble (neutral) [10]=subcommand [11..]=args
@@ -53,7 +58,10 @@ public:
 
 	static bool isSupportedProductId(unsigned short productId);
 
-	JoyconDevice(const std::string& devicePath, unsigned short productId);
+	// bHostManaged: a driver of the system's own runs the controller (the
+	// Linux kernel's Joy-Con driver). The device then only reads the stream
+	// that driver set up, and sends the controller nothing.
+	JoyconDevice(const std::string& devicePath, unsigned short productId, bool bHostManaged= false);
 	virtual ~JoyconDevice();
 
 	// IImuDevice
@@ -64,6 +72,7 @@ public:
 	virtual bool open() override;
 	virtual void close() override;
 	virtual bool isOpen() const override { return m_bOpen; }
+	virtual bool isRemoved() const override;
 	virtual bool isStreaming() const override { return m_bStreaming; }
 	virtual size_t fetchSamples(std::vector<ImuSample>& outSamples) override;
 	virtual float getSampleRateHz() const override { return m_sampleRateHz.load(); }
@@ -87,12 +96,29 @@ private:
 	// 0x10 = rumble only)
 	bool sendOutputReport(unsigned char reportId, int subcommand, const unsigned char* args, int argCount);
 
+	// -- Transport, implemented per platform
+	// Opens the device path and sets the report lengths; logs its own failure
+	bool openTransport();
+	// Unblocks a read in progress so the read thread sees the stop request
+	void cancelTransportRead();
+	void closeTransport();
+	bool writeReport(const std::vector<unsigned char>& report);
+	// Bytes read; 0 when nothing arrived within timeoutMs; -1 when the device
+	// failed or went away
+	int readReport(unsigned char* buffer, size_t bufferSize, int timeoutMs);
+
 	std::string m_devicePath;
 	std::string m_friendlyName;
 	unsigned short m_productId= 0;
+	bool m_bHostManaged= false;
 	eImuSide m_side= eImuSide::Unassigned;
 
+#if defined(_WIN32)
 	void* m_handle= nullptr; // HANDLE (avoid dragging windows.h into the header)
+	void* m_readEvent= nullptr; // the read thread's overlapped-read event
+#else
+	int m_fd= -1; // the open hidraw node
+#endif
 	unsigned long m_inputReportLength= 0;
 	unsigned long m_outputReportLength= 0;
 	unsigned char m_packetCounter= 0;
