@@ -12,6 +12,7 @@
 #include "FrontCameraRetarget.h"
 #include "RetargetStage.h"
 #include "CustomPose.h"
+#include "DeviceAccessInstaller.h"
 #include "FaceProfileRunner.h"
 #include "Scene3dPanel.h" // SceneGizmos
 #include "SettingsPanels.h" // TrackingPanelState
@@ -188,6 +189,9 @@ private:
 	// What the wrist IMUs reported for the shown frame, refilled with it. The
 	// IMU stage's sections read it in place.
 	ImuReadout m_imuReadout;
+	// Grants this user access to a refused controller, started from the IMU
+	// stage's inputs and reaped once a frame
+	DeviceAccessInstaller m_deviceAccessInstaller;
 	// What the phone stream and the microphone reported for the shown frame,
 	// refilled with it. The Phone and Microphone stages' sections read them
 	// in place.

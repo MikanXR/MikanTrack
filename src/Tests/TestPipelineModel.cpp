@@ -200,6 +200,10 @@ std::vector<Fault> makeFaults()
 		{"imu uncalibrated", [](Inputs& in) { in.imu[0].bCalibrated= false; }},
 		{"imu silent", [](Inputs& in) { in.imu[0].bStreaming= false; }},
 		{"imu converging", [](Inputs& in) { in.imu[1].bOrientationValid= false; }},
+		{"imu access refused", [](Inputs& in) {
+			 in.imu[1].bConnected= in.imu[1].bStreaming= false;
+			 in.imuRefusedDeviceNames= {"Joy-Con (R)"};
+		 }},
 		{"replay", [](Inputs& in) { in.bReplay= true; }},
 		{"replay of a take with no stage state", [](Inputs& in) {
 			 in.bReplay= true;
@@ -533,6 +537,52 @@ static int runPipelineModelTest(const TestArgs&)
 				  reasonOf(recorded, id(S::Imu)) == "pipeline.whyImuReplay" &&
 				  stateOf(recorded, id(S::Output)) == eStageState::Running,
 			  "(f2) recorded replay: the IMU runs with the replay note, the output runs");
+	}
+
+	// (f3) A controller present that this user may not open: the IMU stage
+	// names it ahead of the missing wrist it would otherwise report
+	{
+		Inputs noDevice= makeHealthy(false, 3, true, 2);
+		for (Inputs::Imu& imu : noDevice.imu)
+			imu= Inputs::Imu();
+		const std::string unrefusedReason= reasonOf(noDevice, id(S::Imu));
+		noDevice.imuRefusedDeviceNames= {"Joy-Con (L)"};
+		const StageStatus noDeviceStatus= PipelineModel::computeStatus(noDevice, id(S::Imu));
+		MIKAN_LOG_INFO(kTag) << "(f3) refused, no device: " << noDeviceStatus.value.key << " | "
+							 << noDeviceStatus.reason.key << " [" << noDeviceStatus.reason.name << "]";
+		check(unrefusedReason == "pipeline.whyImuNotConnected" && noDeviceStatus.state == eStageState::NotConfigured &&
+				  noDeviceStatus.value.key == "pipeline.valNoAccess" &&
+				  noDeviceStatus.reason.key == "pipeline.whyImuAccessRefusedFmt" &&
+				  noDeviceStatus.reason.name == "Joy-Con (L)",
+			  "(f3) refused with no device: not configured, naming the refused controller over no controller");
+
+		Inputs oneStreaming= makeHealthy(false, 3, true, 2);
+		oneStreaming.imu[1]= Inputs::Imu();
+		const StageStatus oneStreamingBefore= PipelineModel::computeStatus(oneStreaming, id(S::Imu));
+		oneStreaming.imuRefusedDeviceNames= {"Joy-Con (R)"};
+		const StageStatus oneStreamingStatus= PipelineModel::computeStatus(oneStreaming, id(S::Imu));
+		MIKAN_LOG_INFO(kTag) << "(f3) refused, one streaming: " << oneStreamingStatus.value.key << " | "
+							 << oneStreamingStatus.reason.key << " [" << oneStreamingStatus.reason.name << "]";
+		check(oneStreamingBefore.state == eStageState::Degraded &&
+				  oneStreamingBefore.reason.key == "pipeline.whyImuOneMissing" &&
+				  oneStreamingStatus.state == eStageState::NotConfigured &&
+				  oneStreamingStatus.reason.key == "pipeline.whyImuAccessRefusedFmt" &&
+				  oneStreamingStatus.reason.name == "Joy-Con (R)",
+			  "(f3) refused with one controller streaming: not configured, naming the refused one over one missing");
+
+		const Inputs noneRefused= makeHealthy(false, 3, true, 2);
+		const StageStatus noneRefusedStatus= PipelineModel::computeStatus(noneRefused, id(S::Imu));
+		MIKAN_LOG_INFO(kTag) << "(f3) none refused: " << noneRefusedStatus.value.key << " | "
+							 << noneRefusedStatus.reason.key;
+		check(noneRefusedStatus.state == eStageState::Running && noneRefusedStatus.value.key == "pipeline.valRateFmt" &&
+				  noneRefusedStatus.reason.isEmpty() && noneRefusedStatus.reason.name.empty(),
+			  "(f3) none refused: the IMU runs with no reason");
+
+		Inputs disabled= noDevice;
+		disabled.bImuEnabled= false;
+		check(stateOf(disabled, id(S::Imu)) == eStageState::Inactive &&
+				  reasonOf(disabled, id(S::Imu)) == "pipeline.whyImuDisabled",
+			  "(f3) refused with the IMU off: the stage stays off");
 	}
 
 	// (g) Every text the rules return is in the string table, a format key

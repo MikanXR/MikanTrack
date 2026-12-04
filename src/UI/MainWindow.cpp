@@ -112,7 +112,7 @@ void MainWindow::registerAutomation(AutomationServer* server)
 		{"pipeline stages", "pipeline status <stage>", "pipeline selected", "pipeline select <stage>|none",
 		 "pipeline view [follow|cameras|scene|split|overlay|sidebyside]", "pipeline pov [free|<cameraIndex>]",
 		 "pipeline pin <stage>",
-		 "pipeline unpin <stage>|all",
+		 "pipeline unpin <stage>|all", "pipeline access",
 		 "pipeline pinned", "pipeline chain [torso|head|leftArm|rightArm|leftHand|rightHand]",
 		 "pipeline mode [tracking|rest|custom]", "pipeline pose", "pipeline pose list",
 		 "pipeline pose select <id>|demo", "pipeline pose new <name...>", "pipeline pose delete <id>",
@@ -816,6 +816,11 @@ void MainWindow::update(float deltaSeconds)
 	trackingContext.face= &m_faceReadout;
 	trackingContext.shownConfig= m_shown.config;
 	trackingContext.shownBodyBackends= &m_shown.bodyBackends;
+	trackingContext.deviceAccess= &m_deviceAccessInstaller;
+	// A controller just granted access opens without waiting for the periodic
+	// rescan
+	if (m_deviceAccessInstaller.poll() && m_deviceAccessInstaller.getLastResult() == eDeviceAccessResult::Succeeded)
+		visionThread->requestImuDiscovery();
 	// The tracking panel's countdowns, captures and readouts run whether or
 	// not any of its sections is drawn this frame
 	SettingsPanels::updateTrackingState(trackingContext, deltaSeconds);
@@ -1145,6 +1150,7 @@ void MainWindow::updateImuReadout()
 		readout.bAvailable= true;
 		for (int sideIndex= 0; sideIndex < 2; ++sideIndex)
 			readout.sides[sideIndex]= visionThread->getImuSideStatus((eHandSide)sideIndex);
+		readout.refusedDevices= visionThread->getImuRefusedDevices();
 	}
 	m_imuReadout= readout;
 }
@@ -1942,6 +1948,12 @@ void MainWindow::gatherPipelineInputs()
 	}
 	in.bHeadValid= fused.head.valid;
 	in.bImuEnabled= config->imu.enabled;
+	// Access to a controller is the machine's state now, not the frame's
+	if (!bReplay)
+	{
+		for (const ImuRefusedDevice& device : visionThread->getImuRefusedDevices())
+			in.imuRefusedDeviceNames.push_back(device.displayName.empty() ? device.devicePath : device.displayName);
+	}
 
 	// The front-camera solve behind the shown pose
 	if (in.bFrontCameraMode && in.frontCameraIndex >= 0 && in.frontCameraIndex < in.cameraCount)
@@ -2237,6 +2249,23 @@ bool MainWindow::handlePipelineAutomation(const std::vector<std::string>& args, 
 		return handleLimitAutomation(args, outLines, outError);
 	if (verb == "loss")
 		return handleLossAutomation(args, outLines, outError);
+	if (verb == "access")
+	{
+		// Read only: the installer is started from the IMU stage's button alone
+		const std::vector<ImuRefusedDevice> refused= m_app->getVisionThread()->getImuRefusedDevices();
+		outLines.push_back("refused " + std::to_string(refused.size()));
+		for (const ImuRefusedDevice& device : refused)
+			outLines.push_back("device " + device.devicePath + " " + device.displayName);
+		if (!DeviceAccessInstaller::isSupported())
+			outLines.push_back("installer unsupported");
+		else if (m_deviceAccessInstaller.isRunning())
+			outLines.push_back("installer running");
+		else
+			outLines.push_back(std::string("installer ") +
+							   DeviceAccessInstaller::toString(m_deviceAccessInstaller.getLastResult()) + " exit " +
+							   std::to_string(m_deviceAccessInstaller.getLastExitCode()));
+		return true;
+	}
 	if (verb == "pinned")
 	{
 		const std::vector<PipelineStageId> pinned= m_pinnedWindows->getPinned();

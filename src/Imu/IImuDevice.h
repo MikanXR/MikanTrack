@@ -44,12 +44,21 @@ public:
 	virtual float getBatteryLevel() const= 0;
 };
 
+// A device that is present and that this user may not open (on Linux, a
+// node no udev rule grants access to)
+struct ImuRefusedDevice
+{
+	// The name the device publishes, empty when it publishes none
+	std::string displayName;
+	std::string devicePath;
+};
+
 // Enumerates and owns the IMU devices for one backend.
 //
 // DISCOVERY BLOCKS. Enumerating a HID/Bluetooth bus and opening a device take
 // hundreds of milliseconds on Windows (measured ~200 ms), so refreshing must
 // never happen on a thread with a frame deadline - ImuService owns a discovery
-// worker for exactly this reason. Any future backend (hidraw/BlueZ, IOKit)
+// worker for exactly this reason. Any future backend (BlueZ, IOKit)
 // inherits that contract, and may replace the polling with a native
 // device-arrival notification behind this same interface.
 class IImuDeviceManager
@@ -69,8 +78,12 @@ public:
 	// which dropped that device keeps a valid object, and the device closes
 	// when the last reference goes.
 	virtual std::shared_ptr<IImuDevice> getDeviceByIndex(size_t index)= 0;
+
+	// The devices the last refresh found present and could not open for lack
+	// of permission. They are not in the device list.
+	virtual std::vector<ImuRefusedDevice> getRefusedDevices() const { return {}; }
 };
 
-// The platform's IMU backend: the Joy-Con manager on Windows, and on a
-// platform with no backend a manager that never finds a device
+// The platform's IMU backend: the Joy-Con manager, over the Windows HID API
+// or the Linux hidraw nodes
 std::unique_ptr<IImuDeviceManager> createImuDeviceManager();

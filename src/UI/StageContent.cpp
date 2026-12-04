@@ -227,6 +227,7 @@ void StageContent::drawSection(const PipelineStageId& stage, eStageSection secti
 	case ePipelineStage::Imu:
 		if (section == eStageSection::Inputs)
 		{
+			SettingsPanels::drawImuDeviceAccessNotice(m_tracking);
 			SettingsPanels::drawMountingCalibrationControl(m_tracking);
 		}
 		else if (section == eStageSection::Settings)

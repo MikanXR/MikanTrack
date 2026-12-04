@@ -146,6 +146,13 @@ public:
 
 	// Live per-wrist IMU status for the UI (main thread safe: plain copies)
 	ImuSideStatus getImuSideStatus(eHandSide side) const;
+	// The controllers present that this user may not open, live, for the UI
+	// (main thread safe: a plain copy)
+	std::vector<ImuRefusedDevice> getImuRefusedDevices() const;
+	// Asks the IMU service for a discovery pass on its next update, so a
+	// controller whose access was just granted opens without waiting for the
+	// periodic rescan
+	void requestImuDiscovery() { m_bImuDiscoveryRequested= true; }
 	// Starts recording one of the two calibration motions, discarding whatever
 	// that window held before and clearing the live twist history so the
 	// progress readout describes the stage being asked for. Pass
@@ -446,10 +453,12 @@ private:
 	std::atomic_int m_requestedImuMotionRecording{(int)eMountingMotion::None};
 	std::atomic_bool m_bImuBiasCalibrationRequested{false};
 	std::atomic_bool m_bImuBiasCancelRequested{false};
+	std::atomic_bool m_bImuDiscoveryRequested{false};
 	mutable std::mutex m_imuMutex;
 	ImuMountingCapture m_capturedImuMounting;
 	bool m_bImuMountingReady= false;
 	ImuSideStatus m_imuStatus[2];
+	std::vector<ImuRefusedDevice> m_imuRefusedDevices;
 	// Phone face stream. Owned by App; this thread drains it.
 	FaceService* m_faceService= nullptr;
 	uint64_t m_lastFaceSequence= 0;

@@ -12,6 +12,8 @@ std::string format(const StageText& text)
 	const bool bIsFormat= key.size() > 3 && key.compare(key.size() - 3, 3, "Fmt") == 0;
 	if (!bIsFormat)
 		return locText(key.c_str());
+	if (!text.name.empty())
+		return locFormat(key.c_str(), text.name.c_str());
 	return locFormat(key.c_str(), text.args[0], text.args[1], text.args[2]);
 }
 

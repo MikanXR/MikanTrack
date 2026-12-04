@@ -92,9 +92,10 @@ The CUDA provider needs an NVIDIA driver that supports CUDA 12. MikanCommon's `O
 
 Left out of a Linux build:
 
-- the Joy-Con IMU backend (`src/Imu/Joycon`, which reads the Windows HID API), in whose place `createImuDeviceManager` returns a manager that finds no device ([imu.md](./imu.md))
 - the Oculus Lipsync SDK, which ships Windows binaries only
 - the Tracy viewer and MCP server under `deps/`, which only the Windows scripts fetch
+
+The Joy-Con IMU backend reads the controllers' hidraw nodes, which belong to root unless a udev rule grants them. `resources/linux/70-mikantrack-joycon.rules` is that rule. The build copies it with the rest of `resources/` without installing it. The app installs it from that copy through `pkexec` when the user asks it to, or it is installed by hand with `sudo`, as its header describes ([imu.md](./imu.md)).
 
 A Linux build runs on X11. GLEW loads GL through GLX, and the docked panels tear out into windows the app positions itself, so `App::startup` and `HeadlessGlContext` ask SDL for its `x11` video driver, which a Wayland session provides through XWayland. The `SDL_VIDEODRIVER` environment variable overrides the choice.
 

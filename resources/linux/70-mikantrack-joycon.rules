@@ -1,0 +1,19 @@
+# Lets the user at the machine open the raw HID node of a Nintendo Joy-Con or
+# Switch Pro Controller, which MikanTrack reads its wrist IMU samples from.
+# Without this the node belongs to root alone.
+#
+# Install:
+#   sudo cp 70-mikantrack-joycon.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload
+#   sudo udevadm trigger --settle --subsystem-match=hidraw
+#
+# The file's number keeps it ahead of the rule that turns the uaccess tag into
+# an access list for the seated user.
+
+# Over Bluetooth, where the HID device's name carries the vendor and product ids
+KERNEL=="hidraw*", KERNELS=="*057E:2006*", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="*057E:2007*", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="*057E:2009*", MODE="0660", TAG+="uaccess"
+
+# Over USB: a Pro Controller on a cable
+KERNEL=="hidraw*", ATTRS{idVendor}=="057e", ATTRS{idProduct}=="2009", MODE="0660", TAG+="uaccess"

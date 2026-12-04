@@ -77,11 +77,13 @@ enum class eStageState : int
 
 // A localization key and the numbers its format takes. A key ending in "Fmt"
 // is a printf format whose specifiers are all floating point, taken in order
-// from args.
+// from args, or, when name is set, a format whose one specifier is the %s
+// that name fills.
 struct StageText
 {
 	std::string key;
 	double args[3]= {0.0, 0.0, 0.0};
+	std::string name;
 
 	bool isEmpty() const { return key.empty(); }
 };
@@ -170,6 +172,10 @@ struct PipelineStatusInputs
 		float sampleRateHz= 0.f;
 	};
 	Imu imu[2];
+	// The controllers present that this user may not open, by the name each
+	// publishes (its device path when it publishes none). Live only: always
+	// empty in a replay, and on a platform where access is never refused.
+	std::vector<std::string> imuRefusedDeviceNames;
 
 	// The front-camera solver's last solve
 	bool bFrontCameraIntrinsics= false;

@@ -17,6 +17,7 @@
 #include "TrackingTypes.h"
 
 class AppConfig;
+class DeviceAccessInstaller;
 class VisionThread;
 enum class eBodyPoseBackend : int;
 class VideoCaptureSystem;
@@ -129,6 +130,8 @@ struct ImuReadout
 	bool bAvailable= false; // false: a replayed frame from a take that recorded no stage state
 	bool bReplay= false;
 	ImuSideStatus sides[2];
+	// Live only: the controllers present that this user may not open
+	std::vector<ImuRefusedDevice> refusedDevices;
 };
 
 // What the phone's face stream reported for the shown frame. A recording
@@ -197,7 +200,8 @@ struct SourcePoseReadout
 // shown frame's phone stream status (the Phone stage's diagnostics); frontCamera:
 // the shown frame's front-camera solve (the Front-camera solver stages' diagnostics);
 // sourcePose: the shown frame's source pose (the Source pose stage's
-// diagnostics).
+// diagnostics); deviceAccess: the installer the IMU stage's access notice
+// starts.
 struct TrackingSectionContext
 {
 	AppConfig* config= nullptr;
@@ -215,6 +219,7 @@ struct TrackingSectionContext
 	const FaceReadout* face= nullptr;
 	const FrontCameraReadout* frontCamera= nullptr;
 	const SourcePoseReadout* sourcePose= nullptr;
+	DeviceAccessInstaller* deviceAccess= nullptr;
 };
 
 // What the OSC stream reported for the shown frame
@@ -281,6 +286,11 @@ void drawWristImuEnableControl(const TrackingSectionContext& context);
 void drawWristImuArmControls(const TrackingSectionContext& context);
 void drawWristImuDeviceTable(const TrackingSectionContext& context);
 void drawMountingCalibrationControl(const TrackingSectionContext& context);
+// While the live IMU is enabled and a controller is present that this user
+// may not open, on a platform whose installer can grant access: what is wrong,
+// the button that starts the installer, and its outcome with the manual
+// commands when it could not finish. Draws nothing otherwise.
+void drawImuDeviceAccessNotice(const TrackingSectionContext& context);
 // The forearm length slider, which the wrist controls draw and the front-camera
 // solve reads too, with the host's tooltip
 void drawForearmLengthControl(const TrackingSectionContext& context, const char* tooltipKey);
