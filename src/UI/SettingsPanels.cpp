@@ -1002,16 +1002,21 @@ void SettingsPanels::drawMountingCalibrationControl(const TrackingSectionContext
 
 void SettingsPanels::drawImuDeviceAccessNotice(const TrackingSectionContext& context)
 {
-	DeviceAccessInstaller* installer= context.deviceAccess;
 	const ImuReadout& imu= *context.imu;
-	if (installer == nullptr || !DeviceAccessInstaller::isSupported() || !context.config->imu.enabled ||
-		imu.bReplay || imu.refusedDevices.empty())
-	{
+	if (!context.config->imu.enabled || imu.bReplay)
 		return;
-	}
+
+	drawImuDeviceAccessNotice(context.deviceAccess, imu.refusedDevices);
+}
+
+void SettingsPanels::drawImuDeviceAccessNotice(DeviceAccessInstaller* installer,
+											   const std::vector<ImuRefusedDevice>& refusedDevices)
+{
+	if (installer == nullptr || !DeviceAccessInstaller::isSupported() || refusedDevices.empty())
+		return;
 
 	const ImVec4 attentionColor(1.f, 0.4f, 0.4f, 1.f);
-	for (const ImuRefusedDevice& device : imu.refusedDevices)
+	for (const ImuRefusedDevice& device : refusedDevices)
 	{
 		const std::string& name= device.displayName.empty() ? device.devicePath : device.displayName;
 		ImGui::PushStyleColor(ImGuiCol_Text, attentionColor);

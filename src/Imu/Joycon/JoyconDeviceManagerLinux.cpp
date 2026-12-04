@@ -17,9 +17,15 @@ struct HidrawIdentity
 	unsigned long vendorId= 0;
 	unsigned long productId= 0;
 	std::string name;
+	// The kernel driver bound to the HID device, empty for none
+	std::string driver;
 };
 
-// Reads HID_ID (bus:vendor:product, in hex) and HID_NAME; false when the file
+// The kernel's own Joy-Con driver, which sets the controller up and keeps it
+// streaming for as long as it is connected
+const char* k_kernelJoyconDriver= "nintendo";
+
+// Reads HID_ID (bus:vendor:product, in hex), HID_NAME and DRIVER; false when the file
 // is missing or holds no HID_ID
 bool readHidrawIdentity(const std::filesystem::path& ueventPath, HidrawIdentity& outIdentity)
 {
@@ -47,6 +53,10 @@ bool readHidrawIdentity(const std::filesystem::path& ueventPath, HidrawIdentity&
 		else if (line.rfind("HID_NAME=", 0) == 0)
 		{
 			outIdentity.name= line.substr(9);
+		}
+		else if (line.rfind("DRIVER=", 0) == 0)
+		{
+			outIdentity.driver= line.substr(7);
 		}
 	}
 	return bHaveId;
@@ -101,6 +111,7 @@ bool JoyconDeviceManager::enumerateDevices(std::vector<FoundDevice>& outFound)
 		FoundDevice foundDevice;
 		foundDevice.devicePath= devicePath;
 		foundDevice.productId= (unsigned short)identity.productId;
+		foundDevice.bHostManaged= identity.driver == k_kernelJoyconDriver;
 		outFound.push_back(foundDevice);
 	}
 

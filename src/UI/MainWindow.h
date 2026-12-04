@@ -78,6 +78,10 @@ public:
 		return m_latestRetarget.frontCameraState;
 	}
 
+	// The installer that grants this user access to a refused controller, for
+	// the guided setup's controller step. The main window reaps it every frame.
+	DeviceAccessInstaller* getDeviceAccessInstaller() { return &m_deviceAccessInstaller; }
+
 private:
 	// The MainMenu app state: draws the startup menu and dispatches its
 	// actions to App

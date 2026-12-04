@@ -46,6 +46,8 @@ private:
 	{
 		std::string devicePath;
 		unsigned short productId= 0;
+		// A driver of the system's own runs the controller: see JoyconDevice
+		bool bHostManaged= false;
 	};
 
 	// Lists the connected supported controllers; false when the platform's

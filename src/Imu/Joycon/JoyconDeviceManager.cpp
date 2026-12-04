@@ -41,7 +41,8 @@ void JoyconDeviceManager::refreshConnectedDevices()
 			}
 		}
 		if (!bReused)
-			devices.push_back(std::make_shared<JoyconDevice>(foundDevice.devicePath, foundDevice.productId));
+			devices.push_back(std::make_shared<JoyconDevice>(foundDevice.devicePath, foundDevice.productId,
+															 foundDevice.bHostManaged));
 	}
 
 	// Anything not carried over is gone. Dropping the reference closes it

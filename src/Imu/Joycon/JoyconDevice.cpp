@@ -35,9 +35,10 @@ bool JoyconDevice::isSupportedProductId(unsigned short productId)
 		productId == k_productIdProController;
 }
 
-JoyconDevice::JoyconDevice(const std::string& devicePath, unsigned short productId)
+JoyconDevice::JoyconDevice(const std::string& devicePath, unsigned short productId, bool bHostManaged)
 	: m_devicePath(devicePath)
 	, m_productId(productId)
+	, m_bHostManaged(bHostManaged)
 	, m_sampleQueue(256)
 {
 	switch (productId)
@@ -126,6 +127,21 @@ bool JoyconDevice::open()
 	m_bOpen= true;
 	m_bStopRequested= false;
 
+	// A controller the system's own driver runs is only read. That driver has
+	// already switched the IMU and the report mode on, and it talks to the
+	// controller in a strict order of its own: subcommands from here while it
+	// sets a controller up break its handshake, and the controller drops off
+	// and reconnects.
+	if (m_bHostManaged)
+	{
+		m_readThread= std::thread([this]() { readThreadLoop(); });
+
+		MIKAN_LOG_INFO("JoyconDevice::open")
+			<< m_friendlyName << " opened for reading, run by the system's driver (input report "
+			<< m_inputReportLength << " bytes)";
+		return true;
+	}
+
 	// Handshake. Order matters: leave shipment low-power mode FIRST (a
 	// controller still in it sleeps aggressively no matter what else we do),
 	// then enable the IMU, then switch to the report mode that carries it.
@@ -192,7 +208,8 @@ void JoyconDevice::readThreadLoop()
 
 	while (!m_bStopRequested)
 	{
-		if (nowSteadyMs() - lastKeepaliveMs >= kKeepaliveIntervalMs)
+		// The system's driver keeps a controller it runs awake
+		if (!m_bHostManaged && nowSteadyMs() - lastKeepaliveMs >= kKeepaliveIntervalMs)
 		{
 			sendRumbleKeepalive();
 			lastKeepaliveMs= nowSteadyMs();

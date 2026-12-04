@@ -291,6 +291,11 @@ void drawMountingCalibrationControl(const TrackingSectionContext& context);
 // the button that starts the installer, and its outcome with the manual
 // commands when it could not finish. Draws nothing otherwise.
 void drawImuDeviceAccessNotice(const TrackingSectionContext& context);
+// The same notice for a host with no tracking context, the guided setup's
+// controller step: the live list of refused controllers and the installer
+// its button starts. Draws nothing when the list is empty.
+void drawImuDeviceAccessNotice(DeviceAccessInstaller* installer,
+							   const std::vector<ImuRefusedDevice>& refusedDevices);
 // The forearm length slider, which the wrist controls draw and the front-camera
 // solve reads too, with the host's tooltip
 void drawForearmLengthControl(const TrackingSectionContext& context, const char* tooltipKey);

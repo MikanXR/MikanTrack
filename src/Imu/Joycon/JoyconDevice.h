@@ -58,7 +58,10 @@ public:
 
 	static bool isSupportedProductId(unsigned short productId);
 
-	JoyconDevice(const std::string& devicePath, unsigned short productId);
+	// bHostManaged: a driver of the system's own runs the controller (the
+	// Linux kernel's Joy-Con driver). The device then only reads the stream
+	// that driver set up, and sends the controller nothing.
+	JoyconDevice(const std::string& devicePath, unsigned short productId, bool bHostManaged= false);
 	virtual ~JoyconDevice();
 
 	// IImuDevice
@@ -107,6 +110,7 @@ private:
 	std::string m_devicePath;
 	std::string m_friendlyName;
 	unsigned short m_productId= 0;
+	bool m_bHostManaged= false;
 	eImuSide m_side= eImuSide::Unassigned;
 
 #if defined(_WIN32)
