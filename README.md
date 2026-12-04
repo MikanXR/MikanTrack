@@ -17,7 +17,8 @@ and does not require or talk to any of them at runtime.
 Runs the Google MediaPipe hand models (palm detection + hand landmark) via
 **ONNX Runtime with the DirectML execution provider** — real GPU inference on
 any Windows GPU, no Bazel, no MediaPipe framework build. On Linux the models
-run on ONNX Runtime's CPU provider for now. The two-stage
+run on an NVIDIA GPU through ONNX Runtime's CUDA provider when the setup
+script was run with `--cuda`, and on its CPU provider otherwise. The two-stage
 detector→landmark graph logic (SSD anchors, weighted NMS, rotated crops,
 frame-to-frame ROI tracking) is implemented in C++, ported from the
 [OpenCV Zoo](https://github.com/opencv/opencv_zoo) reference demos. Webcam
@@ -221,6 +222,7 @@ Linux (Ubuntu 24.04 or a distro on its base), GCC 13, CMake >= 3.22, Ninja.
 git clone <this repo>
 cd MikanTrack
 ./InitialSetup.sh --apt              # installs the distro packages, builds OpenCV into deps/, fetches ONNX Runtime + models/
+./InitialSetup.sh --cuda             # optional: ONNX Runtime's GPU package and the NVIDIA libraries, for inference on an NVIDIA GPU
 tools/GenerateProjectFiles_Linux.sh
 cmake --build build --parallel
 cd build/bin && ./MikanTrack
@@ -411,8 +413,8 @@ monitor before testing the real receiver.
 
 ## Notes
 
-- The overlay HUD shows the active execution provider: green `DirectML` = GPU
-  inference; yellow `CPU` = fallback (forceable with `"onnxEp": "cpu"` in config).
+- The overlay HUD shows the active execution provider: green `DirectML` (Windows)
+  or `CUDA` (Linux) = GPU inference; yellow `CPU` = fallback (forceable with `"onnxEp": "cpu"` in config).
 - MediaPipe's handedness assumes a mirrored selfie view; the **Flip handedness**
   toggle (default on) corrects for a normal non-mirrored camera. Verify on your
   rig and flip if L/R are swapped. A front-camera project checks this

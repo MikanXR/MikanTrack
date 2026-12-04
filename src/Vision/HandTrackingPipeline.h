@@ -168,7 +168,7 @@ public:
 	HandTrackingPipelineConfig getConfig() const { return m_config; }
 	void setConfig(const HandTrackingPipelineConfig& config);
 
-	// "DirectML" | "CPU" | "none"
+	// "DirectML" | "CUDA" | "CPU" | "none"
 	const char* getActiveExecutionProvider() const;
 
 	// Runs one frame; fills hands/arms image-space fields, debug detection

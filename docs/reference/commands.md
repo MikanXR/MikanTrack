@@ -20,6 +20,14 @@ On Linux:
 
 Installs the distro packages with `sudo`, builds OpenCV into `deps/opencv`, fetches ONNX Runtime into `deps/onnxruntime`, and downloads the same models and files. It skips whatever is already present and never deletes `deps/` unless `--clean` is passed. Without `--apt` it leaves the packages alone.
 
+For inference on an NVIDIA GPU:
+
+```
+./InitialSetup.sh --cuda
+```
+
+Takes the GPU package of ONNX Runtime in place of the CPU one, and the CUDA 12.4 and cuDNN 9.5 libraries its CUDA provider loads, about 2 GB of downloads and 2.6 GB on disk. A tree set up without the flag has its ONNX Runtime replaced. It needs an NVIDIA driver that supports CUDA 12.
+
 ---
 
 ## Generate project files

@@ -8,8 +8,8 @@
 #include "onnxruntime_cxx_api.h"
 
 // Thin wrapper around Ort::Session with GPU-first execution provider
-// selection and cached input/output metadata. The GPU provider is DirectML on
-// Windows. A build without one runs every session on the CPU.
+// selection and cached input/output metadata. The GPU provider is MikanCommon's
+// OnnxProviders: DirectML on Windows and CUDA on Linux.
 //
 // THREAD AFFINITY: All OnnxSession instances are expected to be created, run,
 // and destroyed on the single inference (vision) thread. Ort::Session is not
@@ -29,15 +29,16 @@ public:
 	// preferredEp: "gpu" tries the platform's GPU EP first. On Windows that is
 	// DirectML (on the highest-performance GPU, never the adapter index) with
 	// the session options DML requires (mem pattern disabled, sequential
-	// execution); on ANY failure it logs and falls back to a plain CPU
-	// session. A build with no GPU EP logs that and uses the CPU. Anything
-	// else ("cpu", empty) goes straight to CPU.
+	// execution). On Linux it is CUDA, which needs an NVIDIA driver for CUDA 12
+	// and the GPU package of ONNX Runtime with the NVIDIA libraries. On ANY
+	// failure it logs why and falls back to a plain CPU session. Anything else
+	// ("cpu", empty) goes straight to CPU.
 	// Returns false if the model can't be loaded at all.
 	bool create(const std::string& modelPath, const std::string& preferredEp);
 
 	bool isValid() const { return m_session != nullptr; }
 
-	// "DirectML" or "CPU" (or "none" before create succeeds)
+	// "DirectML", "CUDA" or "CPU" (or "none" before create succeeds)
 	const char* activeEp() const { return m_activeEp.c_str(); }
 
 	// Whether an activeEp() name is a GPU provider's

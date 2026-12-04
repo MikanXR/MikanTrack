@@ -64,6 +64,7 @@ The same three on Linux:
 `InitialSetup.sh` (run from the repo root) is the Linux counterpart. `--skip-submodules` leaves `thirdparty/` alone, for a checkout that has fetched the submodules it wants, as CI has. Unlike the Windows script it never deletes `deps/` on a plain run: each dependency, model and file is skipped when it is already present, so a rerun after a failed step picks up where it stopped. Its flags:
 
 - `--apt`: installs the distro packages first, with `sudo`
+- `--cuda`: takes the GPU package of ONNX Runtime and the NVIDIA libraries its CUDA provider loads, for inference on an NVIDIA GPU
 - `--clean`: removes `deps/` first, so every dependency is fetched again
 
 It runs `git submodule update --init --recursive` when the tree is a git checkout, then fills `deps/` and fetches the same models, avatars, bench clips and `rtm_demo.jpg` from the same URLs as `InitialSetup_x64.bat`.
@@ -79,14 +80,19 @@ On Linux, SDL2, GLEW, OpenGL, libjpeg (the V4L2 backend's Motion-JPEG decoder) a
 | Dependency | Version | Location | Source |
 |---|---|---|---|
 | OpenCV | 4.10.0, shared modules `core`, `imgproc`, `imgcodecs`, `calib3d`, `features2d`, `flann`, `objdetect` | `deps/opencv` | GitHub source tarball, built by the script |
-| ONNX Runtime | 1.20.1, CPU | `deps/onnxruntime` | NuGet package `microsoft.ml.onnxruntime`, its headers and `runtimes/linux-x64/native` |
+| ONNX Runtime | 1.20.1, CPU, or GPU with `--cuda` | `deps/onnxruntime` | NuGet package `microsoft.ml.onnxruntime`, or `microsoft.ml.onnxruntime.gpu.linux` with `--cuda`, its headers, `runtimes/linux-x64/native` and its license texts |
+| CUDA runtime, cuBLAS, cuFFT, cuRAND, NVRTC | 12.4, with `--cuda` only | `deps/onnxruntime/runtimes/linux-x64/native` | NVIDIA's redistributable archives, their versioned libraries, with each archive's license in `deps/onnxruntime/nvidia-licenses` |
+| cuDNN | 9.5.1 for CUDA 12, with `--cuda` only | `deps/onnxruntime/runtimes/linux-x64/native` | The same, from NVIDIA's cuDNN redistributable archive |
 
 OpenCV is built from source because the code needs 4.7 or later for objdetect's ArUco detector, and Ubuntu 24.04 packages 4.6. The build has PNG and JPEG on, since the app decodes PNG and writes images, and has FFmpeg, GStreamer, GTK, V4L, OpenCL, IPP, the tests, the apps, Java and Python off, so it links no library the machine happens to have beyond those two codecs. ONNX Runtime comes from the same NuGet feed the Windows script uses, in the same layout, with a `libonnxruntime.so.1` link beside the library under the soname the loader asks for.
+
+Without `--cuda` the script takes the CPU package, which is what CI builds against, and every ONNX session runs on the CPU provider. With it the script takes the GPU package, which is the CPU package plus the CUDA provider library, deletes its TensorRT provider library, which nothing uses, and places the NVIDIA libraries the CUDA provider loads beside it, about 2 GB of downloads and 2.6 GB on disk. A tree set up without `--cuda` has its `deps/onnxruntime` replaced by a rerun with it. A rerun without the flag keeps a GPU package as it is. The build links either package the same way, since both export the same API.
+
+The CUDA provider needs an NVIDIA driver that supports CUDA 12. MikanCommon's `OnnxProviders` asks the driver for its version before it attaches the provider, and loads the NVIDIA libraries beside the ONNX Runtime library, since the provider library carries no run path of its own. A session that cannot attach it, with the CPU package, without the driver, or on another GPU, logs why and runs on the CPU provider.
 
 Left out of a Linux build:
 
 - the Joy-Con IMU backend (`src/Imu/Joycon`, which reads the Windows HID API), in whose place `createImuDeviceManager` returns a manager that finds no device ([imu.md](./imu.md))
-- the GPU execution provider: every ONNX session runs on the CPU provider
 - the Oculus Lipsync SDK, which ships Windows binaries only
 - the Tracy viewer and MCP server under `deps/`, which only the Windows scripts fetch
 
@@ -119,15 +125,16 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 
 ### Shared sources (MikanCommon)
 
-`CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and eight of them are compiled into the exe, the capture backend's chosen by platform:
+`CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and nine of them are compiled into the exe, the capture backend's chosen by platform:
 
-- `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `HashUtils`, `MemoryUtils.h`, linking `MIKAN_COMMON_UTILITY_LIBS` (`bcrypt` on Windows, `OpenSSL::Crypto` on Linux)
+- `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `HashUtils`, `CudaDriverUtils`, `MemoryUtils.h`, linking `MIKAN_COMMON_UTILITY_LIBS` (`bcrypt` on Windows, `OpenSSL::Crypto` and the dynamic loader on Linux)
 - `MIKAN_COMMON_COREAPP_SOURCES`: `Logger`, `ThreadUtils`, `WorkerThread`, `MikanProfiler.h`
 - `MIKAN_COMMON_MATH_SOURCES`: `MathUtility`, `MathGLM`, `Transform.h`, compiled against the `thirdparty/glm` submodule
 - `MIKAN_COMMON_APP_SOURCES`: `FrameTimer`, `AutomationSocket`, `AutomationProtocol`
 - `MIKAN_COMMON_OPENCV_SOURCES`: `OpenCVFwd.h`, `MathOpenCV`, `MathTypeConversion`, `CameraMath`, compiled against the OpenCV under `deps/`
 - `MIKAN_COMMON_CALIBRATION_SOURCES`: `CalibrationPatternTypes.h`, the four calibration pattern finders and `MonoLensDistortionCalibrator`, compiled against the same pack and `thirdparty/nlohmann_json`
 - `MIKAN_COMMON_VIDEO_SOURCES`: the video device interfaces
+- `MIKAN_COMMON_ONNX_SOURCES`: `OnnxProviders`, the GPU execution provider `OnnxSession` tries first (DirectML on Windows, CUDA on Linux), compiled against the ONNX Runtime under `deps/` and linking `MIKAN_COMMON_ONNX_LIBS` (`dxgi` on Windows, the dynamic loader on Linux)
 - `MIKAN_COMMON_WMFVIDEO_SOURCES` on Windows: the Media Foundation capture backend
 - `MIKAN_COMMON_V4L2VIDEO_SOURCES` on Linux: the V4L2 capture backend, linking `MIKAN_COMMON_V4L2VIDEO_LIBS` (libjpeg)
 
