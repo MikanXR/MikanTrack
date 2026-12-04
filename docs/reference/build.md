@@ -88,8 +88,11 @@ Left out of a Linux build:
 - the Joy-Con IMU backend (`src/Imu/Joycon`, which reads the Windows HID API), in whose place `createImuDeviceManager` returns a manager that finds no device ([imu.md](./imu.md))
 - the GPU execution provider: every ONNX session runs on the CPU provider
 - the Oculus Lipsync SDK, which ships Windows binaries only
-- the app icon and the splash image, which the Windows build embeds through its resource script
 - the Tracy viewer and MCP server under `deps/`, which only the Windows scripts fetch
+
+A Linux build runs on X11. GLEW loads GL through GLX, and the docked panels tear out into windows the app positions itself, so `App::startup` and `HeadlessGlContext` ask SDL for its `x11` video driver, which a Wayland session provides through XWayland. The `SDL_VIDEODRIVER` environment variable overrides the choice.
+
+On X11 SDL draws the splash window's surface through a GL renderer of its own, and closing that window leaves no GL context current. `App::revealMainWindow` makes the main context current again after it closes the splash. Without that, the GL calls of the following frame go nowhere, and every glyph first drawn on that frame stays blank for the session.
 
 ### Optional: the Oculus Lipsync SDK (`deps/OVRLipSyncNative`)
 
@@ -183,7 +186,7 @@ Every module directory under `src/` is on the include path (see the `target_incl
 
 ## Branding
 
-The app icon and the splash image come from one folder holding `icon.ico` and `splash.png`, chosen at configure time:
+The app icon and the splash image come from one folder holding `icon.ico`, `icon.png` and `splash.png`, chosen at configure time:
 
 - `-DMIKAN_BRANDING_DIR=<folder>` when it is passed
 - `branding/official/mikantrack` when that folder exists
@@ -191,7 +194,11 @@ The app icon and the splash image come from one folder holding `icon.ico` and `s
 
 `branding/generic` is committed. `branding/official` is a gitignored checkout of the private `MikanXR/MikanBranding` repository, which holds the logo art. That art is trademark art and is never committed here, so a clone without access builds with the generic set. The checkout is not under `deps/`, which the setup script wipes and the release workflow caches. `CMakeLists.txt` prints the folder it resolved as `Branding:` at configure time and fails the configure when either file is missing. `MIKAN_BRANDING_DIR` is a cache variable, so a `build/` tree keeps a passed folder until `cmake -S . -B build -UMIKAN_BRANDING_DIR` clears it.
 
-Both files are compiled into `MikanTrack.exe` through `src/winapp_resources.rc.in`, which CMake configures into the build tree: the icon as the exe's icon and the splash image as an `RCDATA` resource named `MIKAN_SPLASH`. Nothing is copied beside the exe, so the post-build copies and `tools/package.py` do not know about branding. `SplashWindow` (`src/App/SplashWindow.h`) decodes the resource and shows it in a borderless window from `SDL_Init` until the main window's first frame has presented.
+A Windows build takes `icon.ico` and `splash.png`, and a Linux build takes `icon.png` and `splash.png`. The configure fails when a file its platform takes is missing, so a branding folder used on Linux needs the PNG icon beside the `.ico`.
+
+On Windows both files are compiled into `MikanTrack.exe` through `src/winapp_resources.rc.in`, which CMake configures into the build tree: the icon as the exe's icon and the splash image as an `RCDATA` resource named `MIKAN_SPLASH`. Nothing is copied beside the exe, so the post-build copies and `tools/package.py` do not know about branding. `SplashWindow` (`src/App/SplashWindow.h`) decodes the resource and shows it in a borderless window from `SDL_Init` until the main window's first frame has presented.
+
+On Linux there is no resource compiler, so `tools/EmbedBrandingImages.cmake` writes `BrandingImages.generated.cpp` into the build tree: the two PNG files as byte arrays, declared in `src/App/BrandingImages.h`, regenerated when either file or the script changes. `SplashWindow` decodes the splash array, and `applyAppWindowIcon` (`src/App/WindowIcon.h`) decodes the icon array and hands it to `SDL_SetWindowIcon` for the main window. A panel torn out into its own window keeps the desktop's default icon. Nothing is copied beside the binary on Linux either.
 
 ---
 

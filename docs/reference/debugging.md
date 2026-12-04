@@ -207,6 +207,22 @@ For a question about the running app rather than a replayed stage, drive it inst
 
 ---
 
+## Running on Linux without the desktop
+
+A Linux machine sitting at its lock screen has its desktop X server paused and its camera devices handed to the login greeter. An app launched onto that display over ssh stalls in `SDL_CreateWindow` for the splash, waiting for a window that is never mapped, and every `/dev/video*` open is refused unless the user is in the `video` group. Neither is a fault of the app.
+
+A virtual display runs the app without the real screen, on Mesa's software renderer and with no cameras:
+
+```bash
+Xvfb :99 -screen 0 1920x1080x24 &
+```
+
+```bash
+cd build/bin && DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 __GLX_VENDOR_LIBRARY_NAME=mesa ./MikanTrack --automation-server
+```
+
+`__GLX_VENDOR_LIBRARY_NAME=mesa` matters on a machine with the NVIDIA driver installed, whose GLX library the virtual display cannot use. The automation server's `screenshot window` then captures what the app drew.
+
 ## UDP/OSC
 
 OSC and VMC output go over UDP (`src/Osc/OscStreamer.*`, `src/Osc/UdpSocket.*`). The wire-level traps worth knowing before debugging a receiver, port exclusivity and receive-buffer sizing among them, are documented in [wire-protocol.md](./wire-protocol.md).

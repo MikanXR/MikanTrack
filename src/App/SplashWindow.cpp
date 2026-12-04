@@ -11,37 +11,43 @@
 
 #ifdef _WIN32
 #include <windows.h>
-#endif
 
 // The name the resource script gives the splash image
 static const char* k_splashResourceName= "MIKAN_SPLASH";
+#else
+#include "BrandingImages.h"
+#endif
 
 // The splash image as decoded BGR pixels, empty when the executable carries
 // none or it does not decode
 static cv::Mat loadSplashImage()
 {
+	// The encoded file's bytes, which live as long as the executable: a resource
+	// of the exe on Windows, an array compiled into the binary elsewhere
 #ifdef _WIN32
 	const HMODULE module= GetModuleHandle(nullptr);
 	const HRSRC resourceInfo= FindResourceA(module, k_splashResourceName, MAKEINTRESOURCEA(10)); // RT_RCDATA
 	const HGLOBAL resourceHandle= resourceInfo != nullptr ? LoadResource(module, resourceInfo) : nullptr;
 	const void* encodedBytes= resourceHandle != nullptr ? LockResource(resourceHandle) : nullptr;
-	if (encodedBytes == nullptr)
+	const size_t encodedByteCount= encodedBytes != nullptr ? (size_t)SizeofResource(module, resourceInfo) : 0;
+#else
+	const void* encodedBytes= k_brandingSplashPng;
+	const size_t encodedByteCount= k_brandingSplashPngSize;
+#endif
+	if (encodedBytes == nullptr || encodedByteCount == 0)
 	{
 		MIKAN_LOG_WARNING("SplashWindow::open") << "No splash image in the executable";
 		return cv::Mat();
 	}
 
-	// The header only borrows the resource bytes, which live as long as the module
-	const cv::Mat encoded(1, (int)SizeofResource(module, resourceInfo), CV_8UC1, const_cast<void*>(encodedBytes));
+	// The header only borrows the bytes
+	const cv::Mat encoded(1, (int)encodedByteCount, CV_8UC1, const_cast<void*>(encodedBytes));
 	cv::Mat image= cv::imdecode(encoded, cv::IMREAD_COLOR);
 	if (image.empty())
 	{
 		MIKAN_LOG_WARNING("SplashWindow::open") << "Unable to decode the splash image";
 	}
 	return image;
-#else
-	return cv::Mat();
-#endif
 }
 
 // SDL reports the display's effective DPI, which is the Windows scale factor

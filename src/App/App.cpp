@@ -37,6 +37,7 @@
 #include "ProjectManager.h"
 #include "RetargetChains.h"
 #include "SplashWindow.h"
+#include "WindowIcon.h"
 #include "VideoCaptureSystem.h"
 #include "VisionThread.h"
 #include "VrmLoader.h"
@@ -149,6 +150,13 @@ bool App::startup()
 	m_localization= std::make_unique<LocalizationManager>();
 	m_localization->startup(m_globalSettings.get());
 
+#if defined(__linux__)
+	// GLEW loads GL through GLX, and the docked panels tear out into windows the
+	// app places itself, so the app runs on X11, which a Wayland session
+	// provides through XWayland. The SDL_VIDEODRIVER variable overrides this.
+	SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11");
+#endif
+
 	// SDL + GL context
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0)
 	{
@@ -179,6 +187,7 @@ bool App::startup()
 		MIKAN_LOG_ERROR("App::startup") << "SDL_CreateWindow failed: " << SDL_GetError();
 		return false;
 	}
+	applyAppWindowIcon(m_sdlWindow);
 
 	m_glContext= SDL_GL_CreateContext(m_sdlWindow);
 	if (m_glContext == nullptr)
@@ -1110,6 +1119,12 @@ void App::revealMainWindow()
 				<< "Splash was up for " << (int)(m_splashWindow->getSecondsOpen() * 1000.f) << " ms";
 		}
 		m_splashWindow= nullptr;
+
+		// On X11 SDL draws the splash window's surface through a GL renderer of
+		// its own, and closing that window leaves no context current. The next
+		// frame's GL calls, the font texture's update among them, would go
+		// nowhere.
+		SDL_GL_MakeCurrent(m_sdlWindow, m_glContext);
 	}
 }
 
