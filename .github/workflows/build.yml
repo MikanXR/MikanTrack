@@ -1,0 +1,141 @@
+name: Build and test
+
+# Builds the release configuration on Linux and on Windows and runs the self-tests, which
+# need no GPU, camera or window. A change that touches only docs runs nothing.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+
+permissions:
+  contents: read
+
+# A newer push to a branch or pull request replaces the run in flight for it
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      # Every submodule but tracy: this build does not compile the profiler client.
+      - name: Init required submodules
+        run: |
+          git submodule update --init --depth=1 \
+            thirdparty/imgui \
+            thirdparty/implot \
+            thirdparty/ImGuizmo \
+            thirdparty/glm \
+            thirdparty/nlohmann_json \
+            thirdparty/readerwriterqueue \
+            thirdparty/cgltf
+
+      # InitialSetup.sh is the one place the Linux dependency and model versions are
+      # pinned, so its hash is the cache key. The script skips whatever is already
+      # present, so it runs on a cache hit as well, where it only installs the packages.
+      - name: Cache dependencies and models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            models
+          key: deps-models-${{ runner.os }}-${{ hashFiles('InitialSetup.sh') }}
+
+      - name: Install packages and fetch dependencies and models
+        run: ./InitialSetup.sh --apt --skip-submodules
+
+      # No profiler client, as a release build has none
+      - name: Configure
+        run: tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run the self-tests
+        run: tools/run_selftests.sh build/bin
+
+  build-windows:
+    # Visual Studio 2026, pinned by the explicit label, as the release workflow builds
+    runs-on: windows-2025-vs2026
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      - name: Init required submodules
+        shell: bash
+        run: |
+          git submodule update --init --depth=1 \
+            thirdparty/imgui \
+            thirdparty/implot \
+            thirdparty/ImGuizmo \
+            thirdparty/glm \
+            thirdparty/nlohmann_json \
+            thirdparty/readerwriterqueue \
+            thirdparty/cgltf
+
+      # The key the release workflow uses, so the two share one cache entry. No
+      # restore-keys: the script wipes deps wholesale, so a partial restore would only be
+      # downloaded and then deleted.
+      - name: Cache dependencies and models
+        id: cache-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            models
+          key: deps-models-${{ runner.os }}-${{ hashFiles('InitialSetup_x64.bat') }}
+
+      - name: Fetch dependencies and models
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          call InitialSetup_x64.bat
+          if %ERRORLEVEL% NEQ 0 (
+            echo InitialSetup_x64.bat failed
+            exit /b 1
+          )
+
+      # The OpenCV sources and the Tracy viewer are not used by the build. Dropping them
+      # keeps the cache entry small.
+      - name: Trim the dependency folder
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        shell: bash
+        run: rm -rf deps/opencv/sources deps/tracy
+
+      # No MIKANTRACK_TRACY, and no Oculus Lipsync SDK or official branding: this build
+      # reads no secret, so a pull request from a fork builds the same way.
+      - name: Configure
+        shell: cmd
+        run: |
+          cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+          if %ERRORLEVEL% NEQ 0 (
+            echo CMake configure failed
+            exit /b 1
+          )
+
+      - name: Build
+        shell: cmd
+        run: |
+          cmake --build build --target MikanTrack --config Release --parallel
+          if %ERRORLEVEL% NEQ 0 (
+            echo Build failed
+            exit /b 1
+          )
+
+      - name: Run the self-tests
+        shell: bash
+        run: tools/run_selftests.sh build/Release

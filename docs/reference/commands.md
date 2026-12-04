@@ -114,6 +114,12 @@ Prints every registered command grouped by category (self-tests, hardware requir
 
 ### Self-tests (deterministic, no hardware or input files needed)
 
+All of them in one pass, from the repo root, with the folder that holds the binary (`build/bin` on Linux):
+
+```bash
+tools/run_selftests.sh build/Release
+```
+
 - `--loc-test`: localization tables: key parity, printf specifiers, window IDs, glyph coverage
 - `--selftest`: OSC writer packet round-trip
 - `--test-angleprior`: finger-angle prior fitting (mean, correlations, floors)

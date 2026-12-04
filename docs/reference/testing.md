@@ -33,16 +33,16 @@ Every command follows the same contract:
 The 40 self-tests are deterministic and need no hardware or input files, so they run as a batch. This drives the list from `--list-tests` rather than a hardcoded list, so a newly added test is picked up automatically:
 
 ```bash
-cd build/Release && ./MikanTrack.exe --list-tests | awk '/^self-tests:/{f=1;next} /^[a-z]/{f=0} f && $1 ~ /^--/{print $1}' | while read -r flag; do ./MikanTrack.exe "$flag" >/dev/null 2>&1 || echo "FAIL $flag"; done; echo done
+tools/run_selftests.sh build/Release
 ```
 
-The full batch takes about 15 seconds and prints nothing but `done` when everything passes. For a failing flag, read its `.log` in the same directory.
-
-On Linux the binary is `build/bin/MikanTrack`, and the same batch runs from that folder:
+`tools/run_selftests.sh` takes the folder that holds the binary, runs each test from there, prints one line per test, prints the log of each one that failed, and exits nonzero when any did. On Windows it runs under Git Bash. The full batch takes about 15 seconds. On Linux the binary is in `build/bin`:
 
 ```bash
-cd build/bin && ./MikanTrack --list-tests | awk '/^self-tests:/{f=1;next} /^[a-z]/{f=0} f && $1 ~ /^--/{print $1}' | while read -r flag; do ./MikanTrack "$flag" >/dev/null 2>&1 || echo "FAIL $flag"; done; echo done
+tools/run_selftests.sh build/bin
 ```
+
+Both CI jobs run this script on every pull request (see [build.md](./build.md)).
 
 Every self-test runs on Linux and the list is the same. Three tests check the platform's own side of a seam:
 
