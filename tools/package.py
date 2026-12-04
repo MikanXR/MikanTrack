@@ -1,22 +1,33 @@
 #!/usr/bin/env python3
-"""Assemble the MikanTrack release zip from a built tree.
+"""Assemble the MikanTrack release files from a built tree.
 
-    python tools/package.py --build-dir build/Release
+    python tools/package.py --build-dir build/Release           on Windows
+    python tools/package.py --build-dir build-release/bin --cuda    on Linux
 
-Writes dist/MikanTrack_<version>_Win64.zip, where <version> is the VERSION of
-the project() call in CMakeLists.txt. The zip is flat: MikanTrack.exe and
-everything it needs at run time sit at the zip root, so the extracted folder
-runs as it is, with that folder as the working directory.
+On Windows it writes dist/MikanTrack_<version>_Win64.zip. On Linux it writes
+dist/MikanTrack_<version>_Linux64.tar.gz, and with --cuda also
+dist/MikanTrack_<version>_Linux64_cuda.tar.gz, which unpacks over the same
+folder. <version> is the VERSION of the project() call in CMakeLists.txt. The
+platform is the one the script runs on unless --platform names it.
+
+The Windows zip is flat: MikanTrack.exe and everything it needs at run time sit
+at the zip root, so the extracted folder runs as it is, with that folder as the
+working directory. The Linux tarball holds one folder, MikanTrack_<version>_Linux64,
+laid out the same way, with a launcher script beside the binary that makes the
+folder the working directory.
 
 The contents are an allowlist, not a copy of the build folder. A working build
 folder also holds logs, imgui.ini, generated calibration images, and models
 that only the measurement tools load, none of which ship.
 
-  from the build folder   the exe and the DLLs the post-build step copied
+  from the build folder   the exe and the DLLs the post-build step copied, or
+                          the Linux binary
   from models/            the models the app loads at run time, and the avatars
   from resources/         the files git tracks there
   from Visual Studio      the VC++ runtime DLLs, so no redistributable install
                           is needed on the target machine
+  from the build machine  on Linux, every shared library the binary links that
+                          is not part of the base system, with its license
   from the repo root      NOTICE.md
 
 The release workflow runs this script, and so does a release cut by hand.
@@ -29,6 +40,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -47,7 +60,7 @@ REQUIRED_BINARIES = [
 # Present only in a build made with the Oculus Lipsync SDK under deps/.
 OPTIONAL_BINARIES = ["OVRLipSync.dll"]
 
-# The models the app itself loads. InitialSetup_x64.bat fetches exactly these.
+# The models the app itself loads. The setup scripts fetch exactly these.
 MODELS = [
     "palm_detection.onnx",
     "hand_landmark.onnx",
@@ -59,6 +72,106 @@ MODELS = [
 ]
 
 ROOT_FILES = ["NOTICE.md"]
+
+LINUX_BINARY = "MikanTrack"
+LINUX_LAUNCHER = ROOT / "tools" / "linux" / "mikantrack.sh"
+ONNXRUNTIME_DIR = ROOT / "deps" / "onnxruntime"
+ONNXRUNTIME_LIB_DIR = ONNXRUNTIME_DIR / "runtimes" / "linux-x64" / "native"
+
+# Libraries the host supplies, by the name the loader asks for. They are left out of the
+# tarball, and what they link in turn is the host's as well.
+LINUX_BASE_SYSTEM = {
+    # glibc and the compiler runtimes
+    "ld-linux-x86-64.so.2",
+    "libc.so.6",
+    "libm.so.6",
+    "libdl.so.2",
+    "libpthread.so.0",
+    "librt.so.1",
+    "libstdc++.so.6",
+    "libgcc_s.so.1",
+    # zlib, which the package manager itself and Mesa's GL link
+    "libz.so.1",
+    # GL through the vendor-neutral dispatch the driver plugs into
+    "libGL.so.1",
+    "libGLX.so.0",
+    "libOpenGL.so.0",
+    "libEGL.so.1",
+    "libGLdispatch.so.0",
+    # The display, input and sound stack SDL2 links: X11, Wayland, the kernel's graphics
+    # buffers, and the sound servers
+    "libX11.so.6",
+    "libXext.so.6",
+    "libXcursor.so.1",
+    "libXi.so.6",
+    "libXfixes.so.3",
+    "libXrandr.so.2",
+    "libXss.so.1",
+    "libxkbcommon.so.0",
+    "libwayland-client.so.0",
+    "libwayland-cursor.so.0",
+    "libwayland-egl.so.1",
+    "libdecor-0.so.0",
+    "libdrm.so.2",
+    "libgbm.so.1",
+    "libasound.so.2",
+    "libpulse.so.0",
+}
+
+# Libraries the base tarball carries beside the binary, by the name the loader asks for,
+# each with where its license text comes from: the distro package that installed it, or
+# a license group below.
+LINUX_BUNDLED_LIBRARIES = {
+    "libSDL2-2.0.so.0": "package",
+    "libsamplerate.so.0": "package",
+    "libGLEW.so.2.2": "package",
+    "libjpeg.so.8": "package",
+    "libpng16.so.16": "package",
+    "libcrypto.so.3": "package",
+    "libopencv_core.so.410": "opencv",
+    "libopencv_imgproc.so.410": "opencv",
+    "libopencv_imgcodecs.so.410": "opencv",
+    "libopencv_calib3d.so.410": "opencv",
+    "libopencv_features2d.so.410": "opencv",
+    "libopencv_flann.so.410": "opencv",
+    "libopencv_objdetect.so.410": "opencv",
+    "libonnxruntime.so.1": "onnxruntime",
+}
+
+# What the cuda tarball adds. ONNX Runtime loads the two provider libraries from its own
+# folder by name, and NVRTC loads its builtins library the same way, so those three are
+# the roots and the rest is what they link.
+LINUX_CUDA_ROOTS = [
+    "libonnxruntime_providers_shared.so",
+    "libonnxruntime_providers_cuda.so",
+    "libnvrtc-builtins.so.12.4",
+]
+LINUX_CUDA_LIBRARIES = {
+    "libonnxruntime_providers_shared.so": "onnxruntime",
+    "libonnxruntime_providers_cuda.so": "onnxruntime",
+    "libnvrtc-builtins.so.12.4": "nvidia",
+    "libcudart.so.12": "nvidia",
+    "libnvrtc.so.12": "nvidia",
+    "libcublas.so.12": "nvidia",
+    "libcublasLt.so.12": "nvidia",
+    "libcufft.so.11": "nvidia",
+    "libcurand.so.10": "nvidia",
+    "libcudnn.so.9": "nvidia",
+    "libcudnn_adv.so.9": "nvidia",
+    "libcudnn_cnn.so.9": "nvidia",
+    "libcudnn_engines_precompiled.so.9": "nvidia",
+    "libcudnn_engines_runtime_compiled.so.9": "nvidia",
+    "libcudnn_graph.so.9": "nvidia",
+    "libcudnn_heuristic.so.9": "nvidia",
+    "libcudnn_ops.so.9": "nvidia",
+}
+
+# License texts per group, from under the repo root, into licenses/<group>/ in the tarball
+LICENSE_GROUPS = {
+    "onnxruntime": ["deps/onnxruntime/LICENSE", "deps/onnxruntime/ThirdPartyNotices.txt"],
+    "opencv": ["deps/opencv/share/licenses/opencv4"],
+    "nvidia": ["deps/onnxruntime/nvidia-licenses"],
+}
 
 
 def fail(message):
@@ -111,15 +224,24 @@ def find_vc_runtime_dir():
     return Path(max(candidates, key=version_key))
 
 
-def tracked_resources():
-    result = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "-z", "resources"],
-        capture_output=True, check=False)
-    if result.returncode != 0:
-        fail("git ls-files resources failed: " + result.stderr.decode(errors="replace").strip())
-    files = [name for name in result.stdout.decode("utf-8").split("\0") if name]
+def tracked_resources(resource_list):
+    """The files under resources/ to ship: what git tracks there, or the list a file names,
+    for a copy of the tree that is not a git checkout."""
+    if resource_list:
+        lines = Path(resource_list).read_text(encoding="utf-8").splitlines()
+        files = [line.strip() for line in lines if line.strip()]
+        outside = [name for name in files if not name.startswith("resources/")]
+        if outside:
+            fail(f"{resource_list} names files outside resources/: {outside[0]}")
+    else:
+        result = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "-z", "resources"],
+            capture_output=True, check=False)
+        if result.returncode != 0:
+            fail("git ls-files resources failed: " + result.stderr.decode(errors="replace").strip())
+        files = [name for name in result.stdout.decode("utf-8").split("\0") if name]
     if not files:
-        fail("git tracks no files under resources/")
+        fail("no files under resources/ to package")
     return files
 
 
@@ -131,46 +253,28 @@ def copy_into(stage, source, relative):
     shutil.copy2(source, target)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Assemble the MikanTrack release zip.")
-    parser.add_argument("--build-dir", default="build/Release",
-                        help="folder holding the built MikanTrack.exe (default build/Release)")
-    parser.add_argument("--out", default="dist", help="output folder (default dist)")
-    parser.add_argument("--version", help="override the version read from CMakeLists.txt")
-    parser.add_argument("--allow-tracy", action="store_true",
-                        help="package a build configured with MIKANTRACK_TRACY, which a release is not")
-    parser.add_argument("--no-vc-runtime", action="store_true",
-                        help="leave the VC++ runtime DLLs out")
-    parser.add_argument("--require-ovrlipsync", action="store_true",
-                        help="fail when the build has no OVRLipSync.dll, as a release must have it")
-    parser.add_argument("--print-version", action="store_true",
-                        help="print the version from CMakeLists.txt and exit")
-    args = parser.parse_args()
+def copy_common_files(stage, resource_list):
+    """The models, the resources and the root files, which both platforms ship alike."""
+    for model in MODELS:
+        copy_into(stage, ROOT / "models" / model, Path("models") / model)
+    for resource in tracked_resources(resource_list):
+        copy_into(stage, ROOT / resource, resource)
+    for root_file in ROOT_FILES:
+        copy_into(stage, ROOT / root_file, root_file)
 
-    if args.print_version:
-        print(read_version())
-        return
 
-    build_dir = Path(args.build_dir)
-    if not build_dir.is_absolute():
-        build_dir = ROOT / build_dir
-    out_dir = Path(args.out)
-    if not out_dir.is_absolute():
-        out_dir = ROOT / out_dir
+def new_stage(path):
+    if path.exists():
+        shutil.rmtree(path)
+    path.mkdir(parents=True)
+    return path
 
-    version = args.version or read_version()
+
+# ---------------------------------------------------------------- Windows
+
+def package_windows(args, version, build_dir, out_dir):
     name = f"MikanTrack_{version}_Win64"
-
-    if tracy_enabled(build_dir):
-        if not args.allow_tracy:
-            fail(f"{build_dir} was configured with MIKANTRACK_TRACY=ON. A release build is a "
-                 "configure without it. Pass --allow-tracy to package it anyway.")
-        print("warning: packaging a build that carries the Tracy profiler client")
-
-    stage = out_dir / name
-    if stage.exists():
-        shutil.rmtree(stage)
-    stage.mkdir(parents=True)
+    stage = new_stage(out_dir / name)
 
     for binary in REQUIRED_BINARIES:
         copy_into(stage, build_dir / binary, binary)
@@ -184,12 +288,7 @@ def main():
         else:
             print(f"optional {binary} is not in the build: left out")
 
-    for model in MODELS:
-        copy_into(stage, ROOT / "models" / model, Path("models") / model)
-    for resource in tracked_resources():
-        copy_into(stage, ROOT / resource, resource)
-    for root_file in ROOT_FILES:
-        copy_into(stage, ROOT / root_file, root_file)
+    copy_common_files(stage, args.resource_list)
 
     if not args.no_vc_runtime:
         runtime_dir = find_vc_runtime_dir()
@@ -221,6 +320,308 @@ def main():
     shutil.rmtree(stage)
     size_mb = zip_path.stat().st_size / (1024 * 1024)
     print(f"wrote {zip_path} ({len(names)} files, {size_mb:.1f} MB)")
+
+
+# ---------------------------------------------------------------- Linux
+
+def run_tool(command, env=None):
+    """stdout of a tool, in the C locale so its output reads the same on every machine."""
+    tool_env = dict(os.environ if env is None else env)
+    tool_env["LC_ALL"] = "C"
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, check=False, env=tool_env)
+    except FileNotFoundError:
+        fail(f"{command[0]} is not installed")
+    if result.returncode != 0:
+        fail(f"{' '.join(str(part) for part in command)} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def read_dynamic_section(path):
+    """The libraries an ELF file names as NEEDED, its run path or None when it has none, and
+    the kind of entry the run path is in (RPATH or RUNPATH)."""
+    needed = []
+    run_path = None
+    run_path_kind = None
+    for line in run_tool(["readelf", "-d", "--wide", str(path)]).splitlines():
+        match = re.search(r"\((NEEDED|RUNPATH|RPATH)\)\s+.*\[(.*)\]", line)
+        if not match:
+            continue
+        if match.group(1) == "NEEDED":
+            needed.append(match.group(2))
+        else:
+            run_path = match.group(2)
+            run_path_kind = match.group(1)
+    return needed, run_path, run_path_kind
+
+
+def resolve_with_ldd(path, library_dir=None):
+    """The path the loader resolves each library of an ELF file's closure to, or None for one
+    it cannot find. library_dir is searched first, as the app's loading does for a library
+    with no run path of its own."""
+    env = dict(os.environ)
+    if library_dir is not None:
+        env["LD_LIBRARY_PATH"] = str(library_dir)
+    resolved = {}
+    for line in run_tool(["ldd", str(path)], env).splitlines():
+        match = re.match(r"\s*(\S+)\s+=>\s+(not found|\S+)", line)
+        if match:
+            resolved[match.group(1)] = None if match.group(2) == "not found" else Path(match.group(2))
+    return resolved
+
+
+def gather_libraries(roots, bundled, library_dir=None):
+    """Walks the NEEDED entries from the root files. Each library is base system, where the
+    walk stops, or one of the bundled names, which is resolved and walked in turn. Anything
+    else fails the packaging with its name."""
+    found = {}
+    pending = list(roots)
+    while pending:
+        path = pending.pop()
+        needed, _, _ = read_dynamic_section(path)
+        resolved = None
+        for library in needed:
+            if library in LINUX_BASE_SYSTEM or library in found:
+                continue
+            if library not in bundled:
+                fail(f"{path.name} links {library}, which is neither base system nor in the bundle "
+                     "list. Add it to LINUX_BUNDLED_LIBRARIES or LINUX_BASE_SYSTEM in tools/package.py.")
+            if resolved is None:
+                resolved = resolve_with_ldd(path, library_dir)
+            source = resolved.get(library)
+            if source is None:
+                fail(f"{library}, linked by {path.name}, is not found on this machine")
+            found[library] = source.resolve()
+            pending.append(found[library])
+    return found
+
+
+def set_origin_run_paths(files):
+    """Sets the run path of each file to $ORIGIN alone. CMake rewrites it in place, which
+    needs no patchelf, and works on a file that already has a run path entry."""
+    with tempfile.TemporaryDirectory() as scratch:
+        script = Path(scratch) / "set_run_paths.cmake"
+        script.write_text("".join(
+            f'file(RPATH_SET FILE "{path.as_posix()}" NEW_RPATH "$ORIGIN")\n' for path in files),
+            encoding="utf-8")
+        run_tool(["cmake", "-P", str(script)])
+
+
+def fix_run_paths(stage, binary_names):
+    """Gives every file that names a run path $ORIGIN in its place, so the binary and the
+    bundled libraries find each other and nothing points into the build machine.
+
+    A run path cannot be added to a file that has none, so a library without one is left as
+    it is. The binary's run path is a DT_RPATH, which the loader applies to the dependencies
+    of every library that carries no run path of its own, so such a library finds the
+    bundled libraries it links beside the binary."""
+    rewrite = []
+    report = []
+    for name in binary_names:
+        path = stage / name
+        needed, run_path, run_path_kind = read_dynamic_section(path)
+        if name == LINUX_BINARY and run_path_kind != "RPATH":
+            fail(f"{name} carries its run path as {run_path_kind}, where the libraries without a "
+                 "run path of their own need it as RPATH (link with --disable-new-dtags)")
+        if run_path is None:
+            linked_bundled = [library for library in needed if library not in LINUX_BASE_SYSTEM]
+            reason = ("its bundled dependencies through the binary's run path" if linked_bundled
+                      else "links base system only")
+            report.append(f"  {name}: no run path, {reason}")
+        elif run_path == "$ORIGIN":
+            report.append(f"  {name}: {run_path_kind} $ORIGIN already")
+        else:
+            rewrite.append(path)
+            report.append(f"  {name}: {run_path_kind} {run_path} -> $ORIGIN")
+    if rewrite:
+        set_origin_run_paths(rewrite)
+    for path in rewrite:
+        _, run_path, _ = read_dynamic_section(path)
+        if run_path != "$ORIGIN":
+            fail(f"{path.name} has the run path {run_path} after the rewrite")
+    print("run paths:")
+    for line in report:
+        print(line)
+
+
+def package_of(path):
+    """The distro package that installed a file."""
+    output = run_tool(["dpkg", "-S", str(path)])
+    return output.split(":", 1)[0].strip()
+
+
+def copy_licenses(stage, sources, group_of):
+    """The license text of each bundled library into licenses/: the copyright file of the
+    distro package for one taken from the system, the group's texts for the others."""
+    groups = set()
+    for library, source in sources.items():
+        group = group_of[library]
+        if group != "package":
+            groups.add(group)
+            continue
+        package = package_of(source)
+        copy_into(stage, Path("/usr/share/doc") / package / "copyright",
+                  Path("licenses") / package / "copyright")
+    for group in sorted(groups):
+        for entry in LICENSE_GROUPS[group]:
+            path = ROOT / entry
+            if path.is_dir():
+                texts = sorted(child for child in path.iterdir() if child.is_file())
+                if not texts:
+                    fail(f"no license texts in {path}")
+                for text in texts:
+                    copy_into(stage, text, Path("licenses") / group / text.name)
+            else:
+                copy_into(stage, path, Path("licenses") / group / path.name)
+
+
+def write_tarball(stage, folder_name, tar_path):
+    """Writes the stage under one top folder, owned by root, with the folders and the
+    executables readable and runnable by all and the other files readable by all."""
+
+    def normalize(info):
+        info.uid = info.gid = 0
+        info.uname = info.gname = "root"
+        info.mode = 0o755 if info.isdir() or info.mode & 0o111 else 0o644
+        return info
+
+    if tar_path.exists():
+        tar_path.unlink()
+    with tarfile.open(tar_path, "w:gz", compresslevel=9) as archive:
+        archive.add(stage, arcname=folder_name, filter=normalize)
+
+
+def check_tarball(tar_path, folder_name, executables):
+    with tarfile.open(tar_path) as archive:
+        members = {member.name: member for member in archive.getmembers()}
+    for executable in executables:
+        member = members.get(f"{folder_name}/{executable}")
+        if member is None or not member.isfile():
+            fail(f"{executable} is not at the root of {tar_path.name}")
+        if member.mode & 0o111 != 0o111:
+            fail(f"{executable} is not executable in {tar_path.name}")
+    return sum(1 for member in members.values() if member.isfile())
+
+
+def package_linux(args, version, build_dir, out_dir):
+    name = f"MikanTrack_{version}_Linux64"
+    binary = build_dir / LINUX_BINARY
+    if not binary.is_file():
+        fail(f"missing {binary}")
+
+    libraries = gather_libraries([binary], LINUX_BUNDLED_LIBRARIES)
+    unlinked = sorted(set(LINUX_BUNDLED_LIBRARIES) - set(libraries))
+    if unlinked:
+        fail(f"{unlinked[0]} is in the bundle list and the binary no longer links it. "
+             "Remove it from LINUX_BUNDLED_LIBRARIES in tools/package.py.")
+
+    stage = new_stage(out_dir / name)
+    copy_into(stage, binary, LINUX_BINARY)
+    copy_into(stage, LINUX_LAUNCHER, LINUX_LAUNCHER.name)
+    (stage / LINUX_BINARY).chmod(0o755)
+    (stage / LINUX_LAUNCHER.name).chmod(0o755)
+    for library, source in sorted(libraries.items()):
+        copy_into(stage, source, library)
+    fix_run_paths(stage, [LINUX_BINARY] + sorted(libraries))
+    copy_licenses(stage, libraries, LINUX_BUNDLED_LIBRARIES)
+    copy_common_files(stage, args.resource_list)
+    print(f"bundled {len(libraries)} libraries: {', '.join(sorted(libraries))}")
+
+    tar_path = out_dir / f"{name}.tar.gz"
+    write_tarball(stage, name, tar_path)
+    shutil.rmtree(stage)
+    file_count = check_tarball(tar_path, name, [LINUX_BINARY, LINUX_LAUNCHER.name])
+    print(f"wrote {tar_path} ({file_count} files, {tar_path.stat().st_size / (1024 * 1024):.1f} MB)")
+
+    if args.cuda:
+        roots = []
+        for root in LINUX_CUDA_ROOTS:
+            path = ONNXRUNTIME_LIB_DIR / root
+            if not path.is_file():
+                fail(f"missing {path}: --cuda needs a tree set up with InitialSetup.sh --cuda")
+            roots.append(path)
+        cuda_libraries = gather_libraries(roots, LINUX_CUDA_LIBRARIES, ONNXRUNTIME_LIB_DIR)
+        for root in roots:
+            cuda_libraries[root.name] = root.resolve()
+        unlinked = sorted(set(LINUX_CUDA_LIBRARIES) - set(cuda_libraries))
+        if unlinked:
+            fail(f"{unlinked[0]} is in the cuda list and the CUDA provider no longer links it. "
+                 "Remove it from LINUX_CUDA_LIBRARIES in tools/package.py.")
+
+        cuda_stage = new_stage(out_dir / f"{name}_cuda")
+        for library, source in sorted(cuda_libraries.items()):
+            copy_into(cuda_stage, source, library)
+        fix_run_paths(cuda_stage, sorted(cuda_libraries))
+        copy_licenses(cuda_stage, cuda_libraries, LINUX_CUDA_LIBRARIES)
+        print(f"cuda: {len(cuda_libraries)} libraries: {', '.join(sorted(cuda_libraries))}")
+
+        cuda_path = out_dir / f"{name}_cuda.tar.gz"
+        write_tarball(cuda_stage, name, cuda_path)
+        shutil.rmtree(cuda_stage)
+        file_count = check_tarball(cuda_path, name, [])
+        print(f"wrote {cuda_path} ({file_count} files, "
+              f"{cuda_path.stat().st_size / (1024 * 1024):.1f} MB)")
+
+
+def main():
+    host_platform = "linux" if sys.platform.startswith("linux") else "windows"
+    parser = argparse.ArgumentParser(description="Assemble the MikanTrack release files.")
+    parser.add_argument("--platform", choices=["windows", "linux"], default=host_platform,
+                        help="the platform to package for (default the one this runs on)")
+    parser.add_argument("--build-dir",
+                        help="folder holding the built binary (default build/Release on Windows, "
+                             "build/bin on Linux)")
+    parser.add_argument("--out", default="dist", help="output folder (default dist)")
+    parser.add_argument("--version", help="override the version read from CMakeLists.txt")
+    parser.add_argument("--allow-tracy", action="store_true",
+                        help="package a build configured with MIKANTRACK_TRACY, which a release is not")
+    parser.add_argument("--resource-list",
+                        help="a file listing the resources/ files to ship, one per line, in place "
+                             "of what git tracks, for a copy of the tree that is not a checkout")
+    parser.add_argument("--no-vc-runtime", action="store_true",
+                        help="Windows: leave the VC++ runtime DLLs out")
+    parser.add_argument("--require-ovrlipsync", action="store_true",
+                        help="Windows: fail when the build has no OVRLipSync.dll, as a release must have it")
+    parser.add_argument("--cuda", action="store_true",
+                        help="Linux: also write the _cuda tarball with the CUDA provider and the "
+                             "NVIDIA libraries")
+    parser.add_argument("--print-version", action="store_true",
+                        help="print the version from CMakeLists.txt and exit")
+    args = parser.parse_args()
+
+    if args.print_version:
+        print(read_version())
+        return
+
+    if args.platform != host_platform:
+        fail(f"packaging for {args.platform} runs on {args.platform}")
+    if args.platform == "windows" and args.cuda:
+        fail("--cuda is a Linux option")
+    if args.platform == "linux" and (args.no_vc_runtime or args.require_ovrlipsync):
+        fail("--no-vc-runtime and --require-ovrlipsync are Windows options")
+
+    default_build_dir = "build/Release" if args.platform == "windows" else "build/bin"
+    build_dir = Path(args.build_dir or default_build_dir)
+    if not build_dir.is_absolute():
+        build_dir = ROOT / build_dir
+    out_dir = Path(args.out)
+    if not out_dir.is_absolute():
+        out_dir = ROOT / out_dir
+
+    version = args.version or read_version()
+
+    if tracy_enabled(build_dir):
+        if not args.allow_tracy:
+            fail(f"{build_dir} was configured with MIKANTRACK_TRACY=ON. A release build is a "
+                 "configure without it. Pass --allow-tracy to package it anyway.")
+        print("warning: packaging a build that carries the Tracy profiler client")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.platform == "windows":
+        package_windows(args, version, build_dir, out_dir)
+    else:
+        package_linux(args, version, build_dir, out_dir)
 
 
 if __name__ == "__main__":

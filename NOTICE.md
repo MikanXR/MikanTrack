@@ -46,6 +46,20 @@ linked, so this app builds standalone.
 - **DirectML** 1.15.4 — Microsoft binary license — NuGet package in `deps/`, Windows only
 - **OpenSSL** libcrypto 3, Apache-2.0, the distro package on Linux, where MikanCommon's `HashUtils` hashes through it (Windows CNG on Windows)
 - **libjpeg-turbo**, IJG and BSD-3-Clause licenses, the distro package on Linux, the V4L2 backend's Motion-JPEG decoder
+- **libpng** 1.6, the libpng license, the distro package on Linux, which OpenCV's image codecs link
+- **libsamplerate** 0.2, BSD-2-Clause, the distro package on Linux, which the distro's SDL2 links
+
+### Redistributed in the release files
+
+The Windows zip carries the SDL2, GLEW, OpenCV, ONNX Runtime (DirectML), DirectML and Oculus Lipsync binaries above, and the Microsoft Visual C++ runtime DLLs under the Visual Studio redistributable terms.
+
+The Linux tarball `MikanTrack_<version>_Linux64.tar.gz` carries these libraries beside the binary, each with its license text under `licenses/`:
+
+- OpenCV 4.10.0 (`core`, `imgproc`, `imgcodecs`, `calib3d`, `features2d`, `flann`, `objdetect`), Apache-2.0, with the texts of the third-party code it compiles in, in `licenses/opencv`
+- ONNX Runtime 1.20.1 from the GPU package, MIT, with its third-party notices, in `licenses/onnxruntime`
+- SDL2, GLEW, libjpeg-turbo, libpng, libsamplerate and OpenSSL's libcrypto from Ubuntu 24.04, each with its Debian `copyright` file in `licenses/<package>`
+
+The optional `MikanTrack_<version>_Linux64_cuda.tar.gz` carries the ONNX Runtime CUDA provider libraries (MIT), and the NVIDIA CUDA runtime, NVRTC, cuBLAS, cuFFT, cuRAND and cuDNN libraries, under the NVIDIA license each redistributable archive carries, with those texts in `licenses/nvidia`.
 
 ## ML models
 

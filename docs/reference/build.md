@@ -84,7 +84,7 @@ On Linux, SDL2, GLEW, OpenGL, libjpeg (the V4L2 backend's Motion-JPEG decoder) a
 | CUDA runtime, cuBLAS, cuFFT, cuRAND, NVRTC | 12.4, with `--cuda` only | `deps/onnxruntime/runtimes/linux-x64/native` | NVIDIA's redistributable archives, their versioned libraries, with each archive's license in `deps/onnxruntime/nvidia-licenses` |
 | cuDNN | 9.5.1 for CUDA 12, with `--cuda` only | `deps/onnxruntime/runtimes/linux-x64/native` | The same, from NVIDIA's cuDNN redistributable archive |
 
-OpenCV is built from source because the code needs 4.7 or later for objdetect's ArUco detector, and Ubuntu 24.04 packages 4.6. The build has PNG and JPEG on, since the app decodes PNG and writes images, and has FFmpeg, GStreamer, GTK, V4L, OpenCL, IPP, the tests, the apps, Java and Python off, so it links no library the machine happens to have beyond those two codecs. ONNX Runtime comes from the same NuGet feed the Windows script uses, in the same layout, with a `libonnxruntime.so.1` link beside the library under the soname the loader asks for.
+OpenCV is built from source because the code needs 4.7 or later for objdetect's ArUco detector, and Ubuntu 24.04 packages 4.6. The build has PNG and JPEG on, since the app decodes PNG and writes images, and has FFmpeg, GStreamer, GTK, V4L, OpenCL, IPP, the tests, the apps, Java and Python off, so it links no library the machine happens to have beyond those two codecs. Its install writes the third-party license texts to `deps/opencv/share/licenses/opencv4` and leaves OpenCV's own out, so the script fetches that `LICENSE` there from the same tag, also into a tree built before it did, since the Linux release carries it. ONNX Runtime comes from the same NuGet feed the Windows script uses, in the same layout, with a `libonnxruntime.so.1` link beside the library under the soname the loader asks for.
 
 Without `--cuda` the script takes the CPU package, which is what CI builds against, and every ONNX session runs on the CPU provider. With it the script takes the GPU package, which is the CPU package plus the CUDA provider library, deletes its TensorRT provider library, which nothing uses, and places the NVIDIA libraries the CUDA provider loads beside it, about 2 GB of downloads and 2.6 GB on disk. A tree set up without `--cuda` has its `deps/onnxruntime` replaced by a rerun with it. A rerun without the flag keeps a GPU package as it is. The build links either package the same way, since both export the same API.
 
@@ -182,7 +182,7 @@ An existing `build/` tree keeps the value it was configured with until the gener
 
 The build defines one target, `MikanTrack`, with the `WIN32` keyword on Windows. `WIN32` means a GUI subsystem with no console window attached, so the logger writes to `.log` files next to the exe rather than stdout being visible interactively (console output still appears when the exe is launched from a terminal). ImGui's `.cpp` files are listed directly in the target's sources and compiled into the exe; there is no separate ImGui static library.
 
-On Linux the binary is written to `build/bin/MikanTrack`. Its build run path is `$ORIGIN` plus the `deps/` library folders CMake adds for the OpenCV and ONNX Runtime it links, so the build tree runs in place. The Windows resource script, the `WIN32` keyword and the Win32 link libraries are Windows only.
+On Linux the binary is written to `build/bin/MikanTrack`. Its build run path is `$ORIGIN` plus the `deps/` library folders CMake adds for the OpenCV and ONNX Runtime it links, so the build tree runs in place. The link passes `--disable-new-dtags`, so the run path is a `DT_RPATH` rather than a `DT_RUNPATH`. The loader applies an executable's `DT_RPATH` to the dependencies of every library that carries no run path of its own, which the Linux release relies on (see Release below). The Windows resource script, the `WIN32` keyword and the Win32 link libraries are Windows only.
 
 Source collection is per-directory `file(GLOB ...)` (one glob per `src/<Dir>`, e.g. `APP_SRC`, `VISION_SRC`, `TESTS_SRC`). Because glob results are captured at configure time, adding a new `.cpp` file to an existing `src/<Dir>` requires re-running CMake configure (a generation script or the equivalent `cmake ..`) before it is picked up; Visual Studio's F5 build alone will not see it. Adding a whole new `src/<Dir>/` requires editing `CMakeLists.txt`: a new `file(GLOB ...)` line, adding that variable to the `add_executable` and `source_group` calls, and adding the directory to `target_include_directories`.
 
@@ -197,10 +197,10 @@ Every module directory under `src/` is on the include path (see the `target_incl
 The app icon and the splash image come from one folder holding `icon.ico`, `icon.png` and `splash.png`, chosen at configure time:
 
 - `-DMIKAN_BRANDING_DIR=<folder>` when it is passed
-- `branding/official/mikantrack` when that folder exists
+- `branding/official/mikantrack` when that folder holds the icon the platform takes, `icon.ico` on Windows and `icon.png` on Linux
 - `branding/generic` otherwise
 
-`branding/generic` is committed. `branding/official` is a gitignored checkout of the private `MikanXR/MikanBranding` repository, which holds the logo art. That art is trademark art and is never committed here, so a clone without access builds with the generic set. The checkout is not under `deps/`, which the setup script wipes and the release workflow caches. `CMakeLists.txt` prints the folder it resolved as `Branding:` at configure time and fails the configure when either file is missing. `MIKAN_BRANDING_DIR` is a cache variable, so a `build/` tree keeps a passed folder until `cmake -S . -B build -UMIKAN_BRANDING_DIR` clears it.
+`branding/generic` is committed. `branding/official` is a gitignored checkout of the private `MikanXR/MikanBranding` repository, which holds the logo art. That art is trademark art and is never committed here, so a clone without access builds with the generic set. The checkout is not under `deps/`, which the setup script wipes and the release workflow caches. `CMakeLists.txt` prints the folder it resolved as `Branding:` at configure time and fails the configure when either file is missing. A checkout of the official set from before it carried `icon.png` falls back to the generic set on Linux, with a `Branding:` line that says so. `MIKAN_BRANDING_DIR` is a cache variable, so a `build/` tree keeps a passed folder until `cmake -S . -B build -UMIKAN_BRANDING_DIR` clears it.
 
 A Windows build takes `icon.ico` and `splash.png`, and a Linux build takes `icon.png` and `splash.png`. The configure fails when a file its platform takes is missing, so a branding folder used on Linux needs the PNG icon beside the `.ico`.
 
@@ -237,36 +237,80 @@ Each job caches `deps/` and `models/` under the hash of its setup script, and th
 
 ## Release
 
-A release is one file, `MikanTrack_<version>_Win64.zip`, attached to the GitHub release of the tag `v<version>`. `<version>` is the `VERSION` of the `project()` call in `CMakeLists.txt`, the one place the version is defined. The zip is flat: `MikanTrack.exe` is at its root with everything it needs at run time, and the extracted folder runs as it is.
+A release is three files attached to the GitHub release of the tag `v<version>`:
 
-`tools/package.py` assembles the zip from a built tree into `dist/`. Its contents are an allowlist rather than a copy of the build folder:
+- `MikanTrack_<version>_Win64.zip`
+- `MikanTrack_<version>_Linux64.tar.gz`
+- `MikanTrack_<version>_Linux64_cuda.tar.gz`, optional, which unpacks over the Linux folder
 
-- `MikanTrack.exe` and the DLLs the post-build step copied, with `OVRLipSync.dll` when the build has it (`--require-ovrlipsync`, which the workflow passes, fails without it)
-- the five models and two avatars `InitialSetup_x64.bat` fetches, from `models/`
-- the files git tracks under `resources/`
-- the VC++ runtime DLLs of the installed Visual Studio
+`<version>` is the `VERSION` of the `project()` call in `CMakeLists.txt`, the one place the version is defined. The zip is flat: `MikanTrack.exe` is at its root with everything it needs at run time, and the extracted folder runs as it is. The Linux tarball holds one folder, `MikanTrack_<version>_Linux64/`, laid out the same way: the `MikanTrack` binary at its root with everything it needs at run time, and the launcher `mikantrack.sh` beside it, which makes the folder the working directory and starts the binary with the arguments it was given.
+
+`tools/package.py` assembles the files from a built tree into `dist/`, for the platform it runs on. Its contents are an allowlist rather than a copy of the build folder:
+
+- on Windows, `MikanTrack.exe` and the DLLs the post-build step copied, with `OVRLipSync.dll` when the build has it (`--require-ovrlipsync`, which the workflow passes, fails without it), and the VC++ runtime DLLs of the installed Visual Studio
+- on Linux, the binary, the launcher (`tools/linux/mikantrack.sh`), and the shared libraries the binary needs that are not base system, with their license texts under `licenses/`
+- the five models and two avatars the setup scripts fetch, from `models/`
+- the files git tracks under `resources/`, which include the Joy-Con udev rule
 - `NOTICE.md`
 
-Logs, `imgui.ini`, generated calibration images, the bench clips, and models only the measurement tools load stay out. The script refuses a tree configured with `MIKANTRACK_TRACY` unless `--allow-tracy` is passed.
+Logs, `imgui.ini`, generated calibration images, the bench clips, and models only the measurement tools load stay out. The script refuses a tree configured with `MIKANTRACK_TRACY` unless `--allow-tracy` is passed. `--resource-list <file>` names the `resources/` files in place of `git ls-files`, for a copy of the tree that is not a git checkout.
 
-`.github/workflows/release.yml` cuts the release on a hosted runner. To release:
+### The Linux tarballs
+
+The release is built on Ubuntu 24.04, so the binary needs glibc 2.39 or newer. `package.py` finds the libraries to bundle by walking the `NEEDED` entries of the binary's dynamic section, resolved through `ldd`, against two lists in the script:
+
+- base system, which the host supplies and the walk stops at: glibc and the compiler runtimes, zlib, the GL dispatch libraries, and the display, input and sound libraries SDL2 links (X11, Wayland, `libdrm`, `libgbm`, `libxkbcommon`, `libdecor`, ALSA, PulseAudio)
+- bundled, which the walk follows in turn: the OpenCV modules and ONNX Runtime from `deps/`, and SDL2, `libsamplerate` (which SDL2 links), GLEW, libjpeg, libpng (which OpenCV's image codecs link) and libcrypto from the build machine
+
+A library on neither list fails the packaging with its name, and so does a bundled one the binary no longer links. Each bundled library is copied under the name the loader asks for, as a regular file.
+
+Every copied file that carries a run path gets `$ORIGIN` in its place, through CMake's `file(RPATH_SET)` run by `cmake -P`, which needs no `patchelf`. That rewrites the binary and the OpenCV modules. ONNX Runtime and the NVIDIA libraries carry `$ORIGIN` already. A run path cannot be added to a file that has none, and the distro libraries, the CUDA runtime, NVRTC and the CUDA provider carry none. Those that link only base system need none. SDL2, which links the bundled `libsamplerate`, and the CUDA provider, which links the NVIDIA libraries, find them through the binary's run path, a `DT_RPATH` the loader applies to every library without a run path of its own. The script fails when the binary's run path is a `DT_RUNPATH`.
+
+The license texts land under `licenses/`: the `copyright` file of the distro package each system library came from (found with `dpkg -S`), and `licenses/opencv`, `licenses/onnxruntime` and `licenses/nvidia` from `deps/`.
+
+`--cuda` also writes the cuda tarball, which holds the ONNX Runtime provider libraries, the NVIDIA libraries the CUDA provider links, and the NVRTC builtins library NVRTC loads, with their license texts, in the same top folder. The release tree is set up with `InitialSetup.sh --cuda`, so the base tarball carries the GPU package's `libonnxruntime` without its provider libraries. Without the cuda tarball every session logs that the CUDA provider is unavailable and runs on the CPU provider. The `libcufftw` and `libnvblas` libraries the setup script also fetches are left out, since the provider links neither. The cuda tarball is about 1.4 GB, under GitHub's 2 GiB limit for a release asset.
+
+### The release workflow
+
+`.github/workflows/release.yml` cuts the release on hosted runners, in three jobs:
+
+- `release-windows` on the build workflow's Windows runner image, which builds, packages the zip, runs `--test-vmc` and `--loc-test` from the extracted zip, and uploads it as the `MikanTrack-Release-Windows` workflow artifact
+- `release-linux` on `ubuntu-24.04`, which builds, packages both tarballs, checks them as below, and uploads them as the `MikanTrack-Release-Linux` workflow artifact
+- `draft-release`, on a tag push only, which waits for both, downloads the artifacts, and creates the draft release with every file
+
+The Linux job extracts the base tarball outside the workspace and fails when `ldd` of the binary or of any bundled library shows a library not found or one resolved from the workspace. It runs `--test-vmc` and `--loc-test` through the launcher from another working directory. It then extracts the cuda tarball over the folder, checks that every library the provider libraries and the NVIDIA libraries link resolves to the folder's copy, and runs `--test-charuco`, which loads the hand models. The runner has no NVIDIA driver, so those sessions fall back to the CPU provider with the NVIDIA libraries present.
+
+To release:
 
 1. Set the `project()` `VERSION` in `CMakeLists.txt` and merge it to `main`.
-2. Dry run: `gh workflow run release.yml`. It builds, packages, runs `--test-vmc` and `--loc-test` from the extracted zip, and uploads the zip as the `MikanTrack-Release` workflow artifact. It publishes nothing.
-3. Push the tag `v<version>`. The workflow refuses a tag that does not match `CMakeLists.txt`, then creates a draft release with the zip attached.
+2. Dry run: `gh workflow run release.yml`. Both build jobs build, package, check, and upload their workflow artifacts. It publishes nothing.
+3. Push the tag `v<version>`. Each build job refuses a tag that does not match `CMakeLists.txt`, and once both pass the draft job creates a draft release with the three files attached.
 4. Read the draft's notes and publish it by hand.
 
-The workflow reads the Oculus Lipsync SDK from the private repository `MikanXR/OVRLipSyncNative` (the SDK's header, its Win64 libraries and its license texts) into `deps/OVRLipSyncNative`, with a read-only deploy key of that repository held in the `OVRLIPSYNC_DEPLOY_KEY` Actions secret. It deletes the folder before the dependency cache is saved, since a cache of a public repository is readable from pull request workflows. A new SDK version is a commit to that repository.
+The Windows job reads the Oculus Lipsync SDK from the private repository `MikanXR/OVRLipSyncNative` (the SDK's header, its Win64 libraries and its license texts) into `deps/OVRLipSyncNative`, with a read-only deploy key of that repository held in the `OVRLIPSYNC_DEPLOY_KEY` Actions secret. It deletes the folder before the dependency cache is saved, since a cache of a public repository is readable from pull request workflows. A new SDK version is a commit to that repository.
 
-The workflow checks out `MikanXR/MikanBranding` at the tag `v1` into `branding/official` with a read-only deploy key held in the `MIKAN_BRANDING_DEPLOY_KEY` Actions secret, so the configure picks up the official set. The step is skipped when the secret is absent, as in a fork, and that run builds with the generic set. A tag build under the `MikanXR` owner fails when `branding/official/mikantrack/icon.ico` is missing after it. New art is a new tag on that repository and a change of the pinned ref here.
+Both build jobs check out `MikanXR/MikanBranding` at the tag `v1` into `branding/official` with a read-only deploy key held in the `MIKAN_BRANDING_DEPLOY_KEY` Actions secret, so the configure picks up the official set. The step is skipped when the secret is absent, as in a fork, and that run builds with the generic set. A tag build under the `MikanXR` owner fails when the file its platform takes is missing after it: `branding/official/mikantrack/icon.ico` on Windows, `branding/official/mikantrack/icon.png` on Linux. New art is a new tag on that repository and a change of the pinned ref here.
 
-A release can also be cut by hand on a machine that has the SDK, from a tree configured without Tracy:
+The Windows job caches `deps/` and `models/` under the hash of `InitialSetup_x64.bat`, the key the build workflow's Windows job uses. The Linux job runs `InitialSetup.sh --apt --cuda --skip-submodules` and caches `deps/` and `models/` under `deps-models-cuda-` and the hash of `InitialSetup.sh`, apart from the build workflow's Linux entry, since this one holds the GPU package and the NVIDIA libraries. A change to either script refetches its entry.
+
+A release can also be cut by hand. On Windows, on a machine that has the SDK, from a tree configured without Tracy:
 
 ```
 cmake -S . -B build-release -G "Visual Studio 18 2026" -A x64
 cmake --build build-release --target MikanTrack --config Release --parallel
 python tools/package.py --build-dir build-release/Release --require-ovrlipsync
-gh release create v<version> dist/MikanTrack_<version>_Win64.zip --draft --generate-notes
 ```
 
-The workflow caches `deps/` and `models/` under the hash of `InitialSetup_x64.bat`, so a change to that script refetches both.
+On Linux, from a tree set up with `InitialSetup.sh --cuda`:
+
+```
+MIKAN_BUILD_TREE=build-release tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
+cmake --build build-release --parallel
+python3 tools/package.py --build-dir build-release/bin --cuda
+```
+
+Then attach every file to one draft:
+
+```
+gh release create v<version> dist/MikanTrack_<version>_Win64.zip dist/MikanTrack_<version>_Linux64.tar.gz dist/MikanTrack_<version>_Linux64_cuda.tar.gz --draft --generate-notes
+```

@@ -95,7 +95,17 @@ python tools/package.py --build-dir build/Release --allow-tracy
 gh workflow run release.yml
 ```
 
-The first writes `dist/MikanTrack_<version>_Win64.zip` from a built tree (`--allow-tracy` because the tree the generation scripts configure carries the profiler, which a real release does not). The second is the release workflow's dry run. The release procedure is in [build.md](./build.md).
+The first writes `dist/MikanTrack_<version>_Win64.zip` from a built tree (`--allow-tracy` because the tree the generation scripts configure carries the profiler, which a real release does not). The second is the release workflow's dry run, which builds and checks the Windows zip and both Linux tarballs and publishes nothing. The release procedure is in [build.md](./build.md).
+
+On Linux, from a release tree configured without Tracy in a checkout set up with `InitialSetup.sh --cuda`:
+
+```
+MIKAN_BUILD_TREE=build-release tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
+cmake --build build-release --parallel
+python3 tools/package.py --build-dir build-release/bin --cuda
+```
+
+Writes `dist/MikanTrack_<version>_Linux64.tar.gz` and, with `--cuda`, `dist/MikanTrack_<version>_Linux64_cuda.tar.gz`. `--resource-list <file>` names the `resources/` files to ship in a copy of the tree that is not a git checkout.
 
 ---
 

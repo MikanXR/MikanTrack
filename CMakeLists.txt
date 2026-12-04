@@ -194,13 +194,26 @@ set(TINYFD_SOURCES ${TINYFD_DIR}/tinyfiledialogs.c ${TINYFD_DIR}/tinyfiledialogs
 # carries a generic set. An official build supplies the MikanTrack set, which
 # is not part of this repository, either by path or as a checkout at
 # branding/official.
-set(MIKAN_BRANDING_DIR "" CACHE PATH "Folder holding icon.ico and splash.png. Empty selects branding/official/mikantrack when present, else branding/generic")
+set(MIKAN_BRANDING_DIR "" CACHE PATH "Folder holding icon.ico, icon.png and splash.png. Empty selects branding/official/mikantrack when it holds this platform's icon, else branding/generic")
+
+# The icon file this platform's build takes, which the official folder must hold to be
+# chosen. A checkout of the official set from before it carried the PNG icon falls back
+# to the generic set on Linux.
+if(WIN32)
+    set(MIKAN_BRANDING_PLATFORM_ICON "icon.ico")
+else()
+    set(MIKAN_BRANDING_PLATFORM_ICON "icon.png")
+endif()
+set(MIKAN_BRANDING_OFFICIAL_DIR "${ROOT_DIR}/branding/official/mikantrack")
 
 if(MIKAN_BRANDING_DIR)
     set(MIKAN_BRANDING_PATH "${MIKAN_BRANDING_DIR}")
-elseif(EXISTS "${ROOT_DIR}/branding/official/mikantrack/icon.ico")
-    set(MIKAN_BRANDING_PATH "${ROOT_DIR}/branding/official/mikantrack")
+elseif(EXISTS "${MIKAN_BRANDING_OFFICIAL_DIR}/${MIKAN_BRANDING_PLATFORM_ICON}")
+    set(MIKAN_BRANDING_PATH "${MIKAN_BRANDING_OFFICIAL_DIR}")
 else()
+    if(EXISTS "${MIKAN_BRANDING_OFFICIAL_DIR}")
+        message(STATUS "Branding: ${MIKAN_BRANDING_OFFICIAL_DIR} has no ${MIKAN_BRANDING_PLATFORM_ICON}, so the generic set is used")
+    endif()
     set(MIKAN_BRANDING_PATH "${ROOT_DIR}/branding/generic")
 endif()
 file(TO_CMAKE_PATH "${MIKAN_BRANDING_PATH}" MIKAN_BRANDING_PATH)
@@ -429,6 +442,12 @@ else()
     set_target_properties(MikanTrack PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
         BUILD_RPATH "$ORIGIN")
+
+    # The run path is written as DT_RPATH rather than DT_RUNPATH. The loader applies an
+    # executable's DT_RPATH to the dependencies of every library that carries no run path
+    # of its own, which is how a release folder's distro libraries, which carry none, find
+    # the libraries bundled beside them.
+    target_link_options(MikanTrack PRIVATE "LINKER:--disable-new-dtags")
 endif()
 
 # ImGui GL loader: use GLEW (already linked) instead of the built-in loader
