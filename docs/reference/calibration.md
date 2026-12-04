@@ -21,7 +21,7 @@ The calibration subsystem in `src/Calibration`, built on OpenCV, plus the ImGui 
 
 ## Lens intrinsics (per camera)
 
-`IntrinsicsWizard` (`src/UI/IntrinsicsWizard.cpp`) drives `MonoLensDistortionCalibrator` for one camera at a time. On entry it disables tracking and undistortion for that camera (samples need raw distorted frames); the other cameras keep tracking. The user shows one of two patterns, chosen in the wizard's first screen and persisted as `AppConfig::intrinsicsPattern` (a config without the key reads as the phone for one camera and the printed board for more):
+`IntrinsicsWizard` (`src/UI/IntrinsicsWizard.cpp`) drives `MonoLensDistortionCalibrator` for one camera at a time. The calibrator compiles in from MikanCommon and is shared with MikanXR ([build.md](./build.md)). On entry it disables tracking and undistortion for that camera (samples need raw distorted frames); the other cameras keep tracking. The user shows one of two patterns, chosen in the wizard's first screen and persisted as `AppConfig::intrinsicsPattern` (a config without the key reads as the phone for one camera and the printed board for more):
 
 - The phone chessboard: a fixed 10 by 5 board drawn by the page at `https://mikanxr.org/calibrate/` (`static/calibrate/index.html` in the website repo), which the wizard offers as a QR code rendered by `renderQrCodeImage` (`cv::QRCodeEncoder`) with the address beside it. The path has no inputs, since the solve depends on the board's proportions and not its size. An export button writes the same board as a PNG for a phone with no connection.
 
