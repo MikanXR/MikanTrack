@@ -61,7 +61,7 @@ The same three on Linux:
 
 ### Linux setup (`InitialSetup.sh`)
 
-`InitialSetup.sh` (run from the repo root) is the Linux counterpart. Unlike the Windows script it never deletes `deps/` on a plain run: each dependency, model and file is skipped when it is already present, so a rerun after a failed step picks up where it stopped. Its flags:
+`InitialSetup.sh` (run from the repo root) is the Linux counterpart. `--skip-submodules` leaves `thirdparty/` alone, for a checkout that has fetched the submodules it wants, as CI has. Unlike the Windows script it never deletes `deps/` on a plain run: each dependency, model and file is skipped when it is already present, so a rerun after a failed step picks up where it stopped. Its flags:
 
 - `--apt`: installs the distro packages first, with `sudo`
 - `--clean`: removes `deps/` first, so every dependency is fetched again
@@ -213,6 +213,17 @@ A `POST_BUILD` custom command on the `MikanTrack` target:
 A Linux build copies no library: the build run path finds them where they are.
 
 `VS_DEBUGGER_WORKING_DIRECTORY` is set to the exe's own directory, which is the working directory Visual Studio's F5 launches with. This matters beyond the debugger: every model load path in the code is relative (`models/palm_detection.onnx`, `models/rtmpose_body.onnx`, ...), so the exe must be run with its current working directory set to the exe's directory. Running it with the repo root as the working directory silently fails to load models (or loads the wrong stale copy if the same exe was previously run correctly from its own directory).
+
+---
+
+## Continuous integration
+
+`.github/workflows/build.yml` runs on every pull request and on every push to `main`, unless the change touches only `docs/` and Markdown files. It has two jobs, and each builds the release configuration without the profiler client and then runs the self-tests through `tools/run_selftests.sh`:
+
+- `build-linux` on `ubuntu-24.04`, through `InitialSetup.sh --apt --skip-submodules` and `tools/GenerateProjectFiles_Linux.sh`
+- `build-windows` on the release workflow's runner image and generator, through `InitialSetup_x64.bat`
+
+Each job caches `deps/` and `models/` under the hash of its setup script, and the Windows job uses the release workflow's key, so the two share one entry. The jobs read no secret: they build with the generic branding and without the Oculus Lipsync SDK, so a pull request from a fork builds the same way. The runners have no GPU, so every ONNX session in the tests runs on the CPU provider, on Windows through the fallback from DirectML. Neither job opens a window or a camera.
 
 ---
 

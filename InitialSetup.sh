@@ -6,6 +6,8 @@
 #   ./InitialSetup.sh          fetch and build whatever is missing
 #   ./InitialSetup.sh --apt    also install the distro packages first (uses sudo)
 #   ./InitialSetup.sh --clean  remove deps/ first, so every dependency is fetched again
+#   ./InitialSetup.sh --skip-submodules  leave thirdparty/ as it is, for a checkout that
+#                              has already fetched the submodules it wants
 #
 # Unlike the Windows script, a plain run never deletes deps/. Each dependency, model and
 # file is skipped when it is already present, so a rerun after a failed step picks up where
@@ -31,10 +33,12 @@ APT_PACKAGES=(
 
 DO_APT=0
 DO_CLEAN=0
+DO_SUBMODULES=1
 for arg in "$@"; do
 	case "${arg}" in
 		--apt) DO_APT=1 ;;
 		--clean) DO_CLEAN=1 ;;
+		--skip-submodules) DO_SUBMODULES=0 ;;
 		*)
 			echo "Unknown argument: ${arg}" >&2
 			exit 2
@@ -62,7 +66,7 @@ download()
 
 # The submodules under thirdparty/ (imgui, implot, ImGuizmo, glm, nlohmann_json,
 # readerwriterqueue, cgltf, tracy). A copy of the tree without git has them already.
-if [[ -d "${ROOT_DIR}/.git" ]]; then
+if [[ "${DO_SUBMODULES}" -eq 1 && -d "${ROOT_DIR}/.git" ]]; then
 	echo "Updating git submodules..."
 	git -C "${ROOT_DIR}" submodule update --init --recursive
 fi
