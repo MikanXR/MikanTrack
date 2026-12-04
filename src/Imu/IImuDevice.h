@@ -26,6 +26,11 @@ public:
 	virtual bool open()= 0;
 	virtual void close()= 0;
 	virtual bool isOpen() const= 0;
+	// True when the system no longer has the device under the path it was
+	// found at, so opening it again cannot succeed and only a new discovery
+	// can find the controller. A backend whose paths survive a reconnect
+	// never says so.
+	virtual bool isRemoved() const { return false; }
 	// True once samples have actually arrived (a device can be open but
 	// silent if the IMU-enable handshake failed)
 	virtual bool isStreaming() const= 0;

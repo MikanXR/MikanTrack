@@ -56,6 +56,13 @@ bool JoyconDevice::openTransport()
 	return true;
 }
 
+// A controller that reconnects comes back under the device path it had, so
+// reopening it is always worth trying
+bool JoyconDevice::isRemoved() const
+{
+	return false;
+}
+
 void JoyconDevice::cancelTransportRead()
 {
 	if (m_handle != nullptr)

@@ -40,6 +40,13 @@ bool JoyconDevice::openTransport()
 	return true;
 }
 
+// A controller that disconnects loses its node, and one that reconnects gets a
+// node under a new name, so a missing node never comes back
+bool JoyconDevice::isRemoved() const
+{
+	return ::access(m_devicePath.c_str(), F_OK) != 0 && errno == ENOENT;
+}
+
 void JoyconDevice::cancelTransportRead()
 {
 	// A read waits at most one poll timeout, after which the read thread sees

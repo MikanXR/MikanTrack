@@ -69,6 +69,7 @@ public:
 	virtual bool open() override;
 	virtual void close() override;
 	virtual bool isOpen() const override { return m_bOpen; }
+	virtual bool isRemoved() const override;
 	virtual bool isStreaming() const override { return m_bStreaming; }
 	virtual size_t fetchSamples(std::vector<ImuSample>& outSamples) override;
 	virtual float getSampleRateHz() const override { return m_sampleRateHz.load(); }

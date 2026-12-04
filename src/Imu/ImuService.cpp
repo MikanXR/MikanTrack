@@ -139,7 +139,10 @@ void ImuService::discoveryLoop()
 		{
 			MIKAN_MT_LOG_WARNING("ImuService") << device->getFriendlyName() << " silent - reopening";
 			device->close();
-			device->open();
+			// A device the system has removed cannot be reopened. A discovery
+			// drops it, after which the service looks for the controller again.
+			if (!device->open() && device->isRemoved())
+				bDiscover= true;
 
 			std::lock_guard<std::mutex> lock(m_discoveryMutex);
 			m_reopenCompletedPaths.push_back(device->getDevicePath());
