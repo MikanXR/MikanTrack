@@ -2,7 +2,7 @@
 
 ## Code shared with MikanXR
 
-The logger, the thread helpers, the profiler macros, the path, string and OS helpers, the USB id parser, the GLM math helpers, the frame timer, the automation socket and protocol, the OpenCV forward declarations, averages and type converters, the camera math, the calibration pattern finders, the video device interfaces and the Media Foundation capture backend are not in this repository. The build fetches them from MikanCommon (https://github.com/MikanXR/MikanCommon) at a pinned commit and compiles them into the exe, and MikanXR compiles the same files. They began as copies of MikanXR sources under `src/Utility`, `src/Math`, `src/App`, `src/Automation`, `src/Calibration`, `src/Video/Interfaces` and `src/Video/WMF`. MikanCommon's `NOTICE.md` carries their origins, including the device enumeration adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles.
+The logger, the thread helpers, the profiler macros, the path, string and OS helpers, the USB id parser, the GLM math helpers, the frame timer, the automation socket and protocol, the OpenCV forward declarations, averages and type converters, the camera math, the calibration pattern finders, the lens calibrator, the video device interfaces and the Media Foundation capture backend are not in this repository. The build fetches them from MikanCommon (https://github.com/MikanXR/MikanCommon) at a pinned commit and compiles them into the exe, and MikanXR compiles the same files. They began as copies of MikanXR sources under `src/Utility`, `src/Math`, `src/App`, `src/Automation`, `src/Calibration`, `src/Video/Interfaces` and `src/Video/WMF`. MikanCommon's `NOTICE.md` carries their origins, including the device enumeration adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles.
 
 ## Code copied from MikanXR
 
@@ -14,7 +14,7 @@ linked, so this app builds standalone.
 |---|---|
 | `src/App/LocalizationManager.*` | API shape modeled on `src/Editor/Localization/LocalizationManager.*`; storage rewritten from CSV to JSON, UTF-16 path and CDN fetcher dropped, English-fallback behavior added |
 | `src/Math/MikanMathTypes.h`, `MikanVideoSourceTypes.h` | plain-struct retypes of `src/Libraries/MikanClientAPI/Public/` types (reflection/serialization removed) |
-| `src/Calibration/MonoLensDistortionCalibrator.*`, `ArucoMarkerPoseSampler.*`, `CVVideoFrameProcessor.*` | `src/Editor/Calibration/` (editor/ECS/renderer coupling removed) |
+| `src/Calibration/ArucoMarkerPoseSampler.*`, `CVVideoFrameProcessor.*` | `src/Editor/Calibration/` (editor/ECS/renderer coupling removed) |
 | `src/Render/DebugDraw.*` | ported from `src/Editor/Renderer/MikanLineRenderer.*` |
 | `src/Render/OrbitCamera.*` | orbit-camera math ported from `src/Editor/Renderer/MikanCamera.*` |
 | `src/Render/Colors.h` | `src/Editor/Renderer/` |

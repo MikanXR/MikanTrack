@@ -143,7 +143,6 @@ The living plan: what is in flight now, what comes next, and the open questions.
 - [ ] Human-review the machine-translated Japanese strings the pipeline panel adds (`pipelinePanel`, `stageInspector` and the window titles, as they land).
 - [ ] Human-review the machine-translated Japanese strings the Front-camera-mode regroup adds or rewrites (`trackingPanel.bodyBackendTooltip`, `bodyPoseFrontCamera`, `bodyPoseFrontCameraIntro`, `bodyPoseFrontCameraOtherCamera`, `holdStillJitterTestTooltip`, `jitterTooFewSamplesFmt`, `jitterResultFmt`, `pipeline.whyBodyFrontCameraOnly`, and the six `frontCameraStage` body measurement tooltips in `resources/localization/ja.json`).
 - [ ] Human-review the machine-translated Japanese strings the Retarget sub-stages add (`pipeline.stageVrmModel`, `stagePlacement`, `stageChains`, their three `desc` keys, `valBonesFmt`, `valMappingProblemsFmt`, `valFollowingShoulders`, `valFixedRoot`, `valLossRulesOnly`, `whyMappingProblems`, `whyPlacementNoAvatar` in `resources/localization/ja.json`).
-- [ ] Move the remaining sources duplicated with MikanXR into MikanCommon ([build.md](./reference/build.md)): `MonoLensDistortionCalibrator`, which moves as it is. MikanCommon's `docs/proposals/app-integration.md` has the detail.
 
 ## Open questions
 
