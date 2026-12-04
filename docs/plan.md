@@ -114,6 +114,8 @@ The living plan: what is in flight now, what comes next, and the open questions.
 
 - [ ] Native Wayland on Linux: GLEW loads GL through GLX, so the app runs under SDL's X11 driver (XWayland on a Wayland session).
 - [ ] GPU inference on Linux on non-NVIDIA GPUs, through an ONNX Runtime provider other than CUDA.
+- [ ] Triage the warnings GCC's `-Wall` reports on Linux in code the port did not touch: format strings that are not literals in the intrinsics, extrinsics and body calibration wizards and `SettingsPanels`, a member initialization order in `VideoModeUtils`, unused items in `SsdAnchors`, `BodyPoseSolver` and `SplashWindow`, and a possible truncation in `FaceExprEditorWindow`.
+- [ ] A check of the app's launch on Linux in CI, under Xvfb with Mesa software rendering, driven through the automation server.
 - [ ] Human-review the machine-translated Japanese strings in `resources/localization/ja.json` (translated per key alongside the code conversion; natural phrasing and terminology consistency were not reviewed by a native speaker).
 - [ ] Pre-open-sourcing cleanup: untrack the root `test-*.log` files and `imgui.ini`, remove the stale `20230831/` extraction residue and the empty `cmake/` and `tests/` directories, delete the orphaned `models/rtmpose_hand.onnx`, and fix the stale `NOTICE.md` entry for `ArucoMarkerPoseSampler` (now `PatternPoseSampler`).
 - [ ] `InitialSetup_x64.bat` downloads `rtm_demo.jpg` to the repo root but no build step copies it next to the exe, so `--test-posemodel` silently skips its numeric cross-check. Fetch it into a copied directory or copy it post-build.
