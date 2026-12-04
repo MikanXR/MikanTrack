@@ -6,12 +6,12 @@ The calibration subsystem in `src/Calibration`, built on OpenCV, plus the ImGui 
 
 ## Shared infrastructure
 
-- `CalibrationPatternFinder` (`src/Calibration/CalibrationPatternFinder.h`) is the pattern-detection base class with three subclasses:
+- `CalibrationPatternFinder` is the pattern-detection base class with three subclasses. The four compile in from MikanCommon and are shared with MikanXR ([build.md](./build.md)):
 	- `CalibrationPatternFinder_Charuco` (`cv::aruco::CharucoDetector`), the printed board for intrinsics
 	- `CalibrationPatternFinder_Chessboard` (`cv::findChessboardCorners`), the plain chessboard a phone screen shows for intrinsics
 	- `CalibrationPatternFinder_Aruco` (`cv::aruco::ArucoDetector`), the origin marker for extrinsics
 
-	The charuco and ArUco finders use the `DICT_6X6` dictionary. `CalibrationPatternFinder::createLensPatternFinder` builds either intrinsics finder from a `CalibrationPatternDesc`.
+	The charuco and ArUco finders use the `DICT_6X6` dictionary. `CalibrationPatternFinder::createLensPatternFinder` builds either intrinsics finder from a `CalibrationPatternDesc`. The charuco finder takes only a whole board unless a caller asks for less, which nothing here does. The ArUco finder's own pose estimate is the square marker solve, which nothing here calls: `PatternPoseSampler` solves poses itself.
 - `PatternPoseSampler` (`src/Calibration/PatternPoseSampler.h`) samples one camera's view of a static pattern for extrinsics. It pools per-corner pixel observations across captures (keyed by pattern point ID) and solves one pose from the averages, rather than averaging per-frame poses, which attacks detection noise where it enters and yields one meaningful reprojection error.
 - `CVVideoFrameProcessor` (`src/Calibration/CVVideoFrameProcessor.cpp`) bakes intrinsics into X/Y remap maps via `cv::initUndistortRectifyMap` and applies them with `cv::remap`. `VisionThread` recreates it unconditionally on every config refresh: gating on frame dimensions alone once kept a previous calibration's maps alive after recalibrating at the same resolution.
 - `PatternExport` (`src/Calibration/PatternExport.cpp`) writes the printable patterns to `resources/calibration` and opens them with `PathUtils::openFileWithDefaultApplication`. The wizards expose this as export buttons, and the same generators run headless as `--export-board [cols rows squareMM markerMM]` (`src/Tests/ToolExportBoard.cpp`) and `--export-marker [markerId markerLengthMM]` (`src/Tests/ToolExportMarker.cpp`), defaulting to the saved config's parameters. Both sheets must print at 100% scale: a rescaled print silently rescales the whole tracking world.
