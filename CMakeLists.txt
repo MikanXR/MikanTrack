@@ -205,8 +205,17 @@ file(TO_CMAKE_PATH "${MIKAN_BRANDING_PATH}" MIKAN_BRANDING_PATH)
 
 set(MIKAN_BRANDING_ICON "${MIKAN_BRANDING_PATH}/icon.ico")
 set(MIKAN_BRANDING_SPLASH "${MIKAN_BRANDING_PATH}/splash.png")
+# The icon a Linux window takes, which SDL is handed as pixels. A Windows exe
+# takes icon.ico.
+set(MIKAN_BRANDING_ICON_PNG "${MIKAN_BRANDING_PATH}/icon.png")
 
-foreach(BRANDING_FILE "${MIKAN_BRANDING_ICON}" "${MIKAN_BRANDING_SPLASH}")
+set(MIKAN_BRANDING_FILES "${MIKAN_BRANDING_SPLASH}")
+if(WIN32)
+    list(APPEND MIKAN_BRANDING_FILES "${MIKAN_BRANDING_ICON}")
+else()
+    list(APPEND MIKAN_BRANDING_FILES "${MIKAN_BRANDING_ICON_PNG}")
+endif()
+foreach(BRANDING_FILE ${MIKAN_BRANDING_FILES})
     if(NOT EXISTS "${BRANDING_FILE}")
         message(FATAL_ERROR "Branding file not found: ${BRANDING_FILE}")
     endif()
@@ -214,13 +223,31 @@ endforeach()
 
 message(STATUS "Branding: ${MIKAN_BRANDING_PATH}")
 
-# On Windows both files are compiled into the exe by this resource script, the
-# icon as the app icon and the splash image as raw data the app decodes at
-# startup. A Linux build embeds neither yet.
+# Both images are compiled into the executable, so nothing of the branding is
+# copied beside it. On Windows this resource script does it, the icon as the
+# app icon and the splash image as raw data the app decodes at startup. On
+# Linux a generated source file holds both PNG files as byte arrays, rebuilt
+# when either file changes.
 set(WINAPP_RESOURCES_RC)
+set(MIKAN_BRANDING_GENERATED_SRC)
 if(WIN32)
     set(WINAPP_RESOURCES_RC ${CMAKE_CURRENT_BINARY_DIR}/winapp_resources.rc)
     configure_file(${ROOT_DIR}/src/winapp_resources.rc.in ${WINAPP_RESOURCES_RC} @ONLY)
+else()
+    set(MIKAN_BRANDING_GENERATED_SRC ${CMAKE_CURRENT_BINARY_DIR}/BrandingImages.generated.cpp)
+    add_custom_command(
+        OUTPUT ${MIKAN_BRANDING_GENERATED_SRC}
+        COMMAND ${CMAKE_COMMAND}
+            "-DSPLASH=${MIKAN_BRANDING_SPLASH}"
+            "-DICON=${MIKAN_BRANDING_ICON_PNG}"
+            "-DOUTPUT=${MIKAN_BRANDING_GENERATED_SRC}"
+            -P ${ROOT_DIR}/tools/EmbedBrandingImages.cmake
+        DEPENDS
+            ${MIKAN_BRANDING_SPLASH}
+            ${MIKAN_BRANDING_ICON_PNG}
+            ${ROOT_DIR}/tools/EmbedBrandingImages.cmake
+        COMMENT "Embedding the branding images"
+        VERBATIM)
 endif()
 
 # ---------------------------------------------------------------- sources
@@ -275,6 +302,7 @@ endif()
 add_executable(MikanTrack ${MIKANTRACK_EXE_KIND}
     ${ROOT_DIR}/src/main.cpp
     ${WINAPP_RESOURCES_RC}
+    ${MIKAN_BRANDING_GENERATED_SRC}
     ${APP_SRC}
     ${AUTOMATION_SRC}
     ${UTILITY_SRC}

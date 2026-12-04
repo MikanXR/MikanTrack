@@ -13,6 +13,11 @@ HeadlessGlContext::~HeadlessGlContext()
 bool HeadlessGlContext::create(const char* windowTitle)
 {
 	destroy();
+#if defined(__linux__)
+	// GLEW loads GL through GLX, so the context is made on X11. The
+	// SDL_VIDEODRIVER variable overrides this.
+	SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11");
+#endif
 	if (SDL_Init(SDL_INIT_VIDEO) != 0)
 	{
 		MIKAN_LOG_ERROR("HeadlessGlContext") << "SDL_Init failed: " << SDL_GetError();
