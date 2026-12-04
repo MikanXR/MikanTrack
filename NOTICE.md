@@ -2,7 +2,7 @@
 
 ## Code shared with MikanXR
 
-The logger, the thread helpers, the profiler macros, the path, string and OS helpers, the USB id parser, the GLM math helpers, the frame timer, the automation socket and protocol, the OpenCV forward declarations, averages and type converters, the camera math, the calibration pattern finders, the lens calibrator, the SHA-256 helper (`HashUtils`), the video device interfaces and the Media Foundation and V4L2 capture backends are not in this repository. The build fetches them from MikanCommon (https://github.com/MikanXR/MikanCommon) at a pinned commit and compiles them into the exe, and MikanXR compiles the same files. They began as copies of MikanXR sources under `src/Utility`, `src/Math`, `src/App`, `src/Automation`, `src/Calibration`, `src/Video/Interfaces` and `src/Video/WMF`. MikanCommon's `NOTICE.md` carries their origins, including the device enumeration adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles.
+The logger, the thread helpers, the profiler macros, the path, string and OS helpers, the USB id parser, the GLM math helpers, the frame timer, the automation socket and protocol, the OpenCV forward declarations, averages and type converters, the camera math, the calibration pattern finders, the lens calibrator, the SHA-256 helper (`HashUtils`), the video device interfaces, the Media Foundation and V4L2 capture backends, and the GPU execution provider for ONNX Runtime (`OnnxProviders`, with `CudaDriverUtils`) are not in this repository. The build fetches them from MikanCommon (https://github.com/MikanXR/MikanCommon) at a pinned commit and compiles them into the exe, and MikanXR compiles the same files. They began as copies of MikanXR sources under `src/Utility`, `src/Math`, `src/App`, `src/Automation`, `src/Calibration`, `src/Video/Interfaces` and `src/Video/WMF`. MikanCommon's `NOTICE.md` carries their origins, including the device enumeration adapted from Evgeny Pereguda's CodeProject Media Foundation capture articles.
 
 ## Code copied from MikanXR
 
@@ -41,6 +41,8 @@ linked, so this app builds standalone.
 - **GLEW** 2.2.0 — BSD/MIT — prebuilt in `deps/` on Windows, the distro package on Linux
 - **OpenCV** 4.10.0 — Apache-2.0 — prebuilt in `deps/` on Windows, built from source into `deps/` on Linux
 - **ONNX Runtime (DirectML)** 1.20.1 — MIT — NuGet package in `deps/`, the CPU package on Linux
+- **ONNX Runtime (GPU)** 1.20.1, MIT, the NuGet package `microsoft.ml.onnxruntime.gpu.linux` in `deps/` on Linux in place of the CPU package with `InitialSetup.sh --cuda`, its `LICENSE` and `ThirdPartyNotices.txt` kept beside it
+- **NVIDIA CUDA runtime, NVRTC, cuBLAS, cuFFT and cuRAND** 12.4, and **cuDNN** 9.5.1, under the NVIDIA license each redistributable archive carries, placed beside the ONNX Runtime library on Linux by `InitialSetup.sh --cuda` only, with each archive's license text in `deps/onnxruntime/nvidia-licenses`
 - **DirectML** 1.15.4 — Microsoft binary license — NuGet package in `deps/`, Windows only
 - **OpenSSL** libcrypto 3, Apache-2.0, the distro package on Linux, where MikanCommon's `HashUtils` hashes through it (Windows CNG on Windows)
 - **libjpeg-turbo**, IJG and BSD-3-Clause licenses, the distro package on Linux, the V4L2 backend's Motion-JPEG decoder

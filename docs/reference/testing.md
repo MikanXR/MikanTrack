@@ -48,7 +48,7 @@ Every self-test runs on Linux and the list is the same. Three tests check the pl
 
 - `--test-imudiscovery` runs the discovery worker over the manager that finds no device, and its timing assertions hold the same
 - `--test-video-privacy` checks the streaming program names of the platform it runs on (`obs64.exe` and the Streamlabs executables on Windows, `obs` on Linux)
-- `--test-charuco`'s ONNX smoke check starts the pipeline on the CPU provider
+- `--test-charuco`'s ONNX smoke check starts the pipeline on the platform's GPU provider where one attaches (DirectML on Windows, CUDA on a Linux tree set up with `--cuda`) and on the CPU provider otherwise, as a CI runner does
 
 Side effects of a batch run: each test overwrites its own `.log` next to the exe, and six of them write scratch files under the system temp folder (`%TEMP%`, or `/tmp` on Linux):
 - `mikan-test-replay.jsonl` with its `.face.jsonl` sidecar

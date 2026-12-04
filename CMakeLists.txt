@@ -31,7 +31,8 @@ set(THIRDPARTY_DIR ${ROOT_DIR}/thirdparty)
 # ---------------------------------------------------------------- shared sources
 # MikanCommon holds the sources this repo shares with MikanXR: the logger, the
 # path, string and OS helpers, the profiler macros, the GLM math helpers, the frame timer, the automation socket and protocol, the OpenCV type converters, the video device
-# interfaces, the SHA-256 helper, and the Media Foundation and V4L2 capture backends. It builds no library. Its file lists are compiled
+# interfaces, the SHA-256 helper, the Media Foundation and V4L2 capture backends, and the
+# GPU execution provider for ONNX Runtime (DirectML on Windows, CUDA on Linux). It builds no library. Its file lists are compiled
 # straight into the exe. The pin is a full commit, so a build is reproducible.
 # Setting FETCHCONTENT_SOURCE_DIR_MIKANCOMMON builds against a local checkout
 # in its place, and the status line shows which was used.
@@ -39,7 +40,7 @@ include(FetchContent)
 FetchContent_Declare(
     MikanCommon
     GIT_REPOSITORY "https://github.com/MikanXR/MikanCommon"
-    GIT_TAG        "5607ad6751b2fdf63f75a8fd397ea31664a03308"
+    GIT_TAG        "2e19b4b402ef12503d547ab29cb63fa77bdb4c96"
 )
 FetchContent_MakeAvailable(MikanCommon)
 include(${mikancommon_SOURCE_DIR}/cmake/MikanCommonSources.cmake)
@@ -101,7 +102,8 @@ else()
     # OpenCV, built from source into deps/opencv by InitialSetup.sh
     find_package(OpenCV REQUIRED PATHS ${DEPS_DIR}/opencv/lib/cmake/opencv4 NO_DEFAULT_PATH)
 
-    # ONNX Runtime (CPU, from the nuget package), linked by path
+    # ONNX Runtime from the nuget package, linked by path: the CPU package, or the GPU
+    # package when InitialSetup.sh ran with --cuda. Both export the same API.
     set(ONNXRUNTIME_DIR ${DEPS_DIR}/onnxruntime)
     set(ONNXRUNTIME_INCLUDE_DIR ${ONNXRUNTIME_DIR}/build/native/include)
     set(ONNXRUNTIME_LIB_DIR ${ONNXRUNTIME_DIR}/runtimes/linux-x64/native)
@@ -283,6 +285,7 @@ set(MIKAN_COMMON_SRC
     ${MIKAN_COMMON_OPENCV_SOURCES}
     ${MIKAN_COMMON_CALIBRATION_SOURCES}
     ${MIKAN_COMMON_VIDEO_SOURCES}
+    ${MIKAN_COMMON_ONNX_SOURCES}
 )
 # The capture backend: Media Foundation on Windows, V4L2 on Linux
 if(WIN32)
@@ -356,6 +359,7 @@ target_include_directories(MikanTrack PRIVATE
     ${MIKAN_COMMON_OPENCV_INCLUDE_DIR}
     ${MIKAN_COMMON_CALIBRATION_INCLUDE_DIR}
     ${MIKAN_COMMON_VIDEO_INCLUDE_DIR}
+    ${MIKAN_COMMON_ONNX_INCLUDE_DIR}
     ${MIKAN_COMMON_CAPTURE_INCLUDE_DIR}
     ${ROOT_DIR}/src/Imu
     ${ROOT_DIR}/src/Calibration
@@ -393,6 +397,8 @@ target_link_libraries(MikanTrack PRIVATE
     ${OPENGL_LIBRARIES}
     # The shared utility set (SHA-256 of the loaded avatar file)
     ${MIKAN_COMMON_UTILITY_LIBS}
+    # The shared GPU execution provider (DXGI names the DirectML adapter)
+    ${MIKAN_COMMON_ONNX_LIBS}
 )
 
 if(WIN32)
