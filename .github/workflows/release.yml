@@ -1,11 +1,14 @@
 name: Release
 
-# Pushing a v<version> tag builds the release configuration and drafts a GitHub release
-# with MikanTrack_<version>_Win64.zip attached. The draft is never published
-# automatically: the notes and the zip get a human read first.
+# Pushing a v<version> tag builds the release configuration on Windows and on Linux and
+# drafts a GitHub release with every file attached: MikanTrack_<version>_Win64.zip,
+# MikanTrack_<version>_Linux64.tar.gz and MikanTrack_<version>_Linux64_cuda.tar.gz. The
+# draft is never published automatically: the notes and the files get a human read first.
 #
-# A manual run is a dry run: it builds, packages, and uploads the same zip as a workflow
-# artifact, but skips the tag check and the draft release, so it publishes nothing.
+# Each build job uploads its files as a workflow artifact, and the draft job, on a tag push
+# only, collects them. A manual run is a dry run: it builds, packages, checks and uploads
+# the same files as workflow artifacts, but skips the tag check and the draft release, so
+# it publishes nothing.
 # gh workflow run release.yml
 on:
   push:
@@ -13,12 +16,11 @@ on:
       - 'v*'
   workflow_dispatch:
 
-# Needed by the draft-release step, which creates a release object on this repository.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  release-windows:
     # Visual Studio 2026, pinned by the explicit label
     runs-on: windows-2025-vs2026
 
@@ -176,20 +178,231 @@ jobs:
         shell: bash
         run: rm -rf deps/OVRLipSyncNative
 
-      # Uploaded on a tag push as well, so a failure in the draft step still leaves the
-      # zip somewhere it can be inspected.
+      # The draft job takes the zip from here, and a dry run stops here
       - name: Upload release artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: MikanTrack-Release
+          name: MikanTrack-Release-Windows
           path: dist/MikanTrack_*_Win64.zip
           if-no-files-found: error
           retention-days: 14
 
-      # A tag push only: a manual dry run stops at the workflow artifact above
-      - name: Draft the GitHub release
+  release-linux:
+    # Built on the oldest supported base, so the binary asks for no newer glibc than 2.39
+    runs-on: ubuntu-24.04
+
+    env:
+      # A step cannot read a secret in its condition, so the branding checkout tests this
+      HAS_BRANDING_KEY: ${{ secrets.MIKAN_BRANDING_DEPLOY_KEY != '' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      # Every submodule but tracy: a release build does not compile the profiler client.
+      - name: Init required submodules
+        run: |
+          git submodule update --init --depth=1 \
+            thirdparty/imgui \
+            thirdparty/implot \
+            thirdparty/ImGuizmo \
+            thirdparty/glm \
+            thirdparty/nlohmann_json \
+            thirdparty/readerwriterqueue \
+            thirdparty/cgltf
+
+      # The tarballs are named after the VERSION of the project() call in CMakeLists.txt
+      # and the release after the pushed tag. Refuse a release where the two disagree.
+      - name: Check the tag against CMakeLists.txt
         if: github.event_name == 'push'
-        shell: bash
+        run: |
+          expected="v$(python3 tools/package.py --print-version)"
+          if [ "$expected" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match CMakeLists.txt, which says $expected."
+            echo "Set the project VERSION in CMakeLists.txt or retag, then push again."
+            exit 1
+          fi
+          echo "Tag $GITHUB_REF_NAME matches CMakeLists.txt"
+
+      # InitialSetup.sh is the one place the Linux dependency and model versions are
+      # pinned, so its hash is the cache key. This entry holds the GPU package of ONNX
+      # Runtime and the NVIDIA libraries, so its key is apart from the CPU entry the build
+      # workflow saves. The script skips whatever is already present, so it runs on a
+      # cache hit as well, where it only installs the packages.
+      - name: Cache dependencies and models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            models
+          key: deps-models-cuda-${{ runner.os }}-${{ hashFiles('InitialSetup.sh') }}
+
+      - name: Install packages and fetch dependencies and models
+        run: ./InitialSetup.sh --apt --cuda --skip-submodules
+
+      # The MikanTrack icon and splash art are not part of this repository. A run
+      # without the key, a fork's for one, builds with the generic set. CMake picks it up
+      # from here when it holds the PNG icon a Linux build takes.
+      - name: Checkout branding
+        if: env.HAS_BRANDING_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MikanXR/MikanBranding
+          ref: v1
+          ssh-key: ${{ secrets.MIKAN_BRANDING_DEPLOY_KEY }}
+          path: branding/official
+          persist-credentials: false
+
+      - name: Require branding for a tagged release
+        if: github.repository_owner == 'MikanXR' && startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ ! -f branding/official/mikantrack/icon.png ]; then
+            echo "::error::A tagged MikanTrack release needs the branding checkout with icon.png, and it is missing. Check the MIKAN_BRANDING_DEPLOY_KEY secret and the pinned MikanBranding ref."
+            exit 1
+          fi
+
+      # No profiler client in a release build
+      - name: Configure
+        run: tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Package
+        run: python3 tools/package.py --build-dir build/bin --out dist --cuda
+
+      # Extract the base tarball outside the workspace, so nothing can resolve from the
+      # build tree, and check that the binary and every bundled library resolve every
+      # library they link from the folder or the host. Then run two self-tests through
+      # the launcher from another working directory. Neither needs a GPU or a window.
+      # They prove the launcher finds the folder and the resources arrived (the
+      # localization test reads them).
+      - name: Smoke test the base tarball
+        run: |
+          smoke="$RUNNER_TEMP/smoke"
+          mkdir -p "$smoke"
+          tar -xzf dist/MikanTrack_*_Linux64.tar.gz -C "$smoke"
+          folder="$(echo "$smoke"/MikanTrack_*_Linux64)"
+          test -x "$folder/MikanTrack" || { echo "MikanTrack is not at the folder root"; exit 1; }
+          test -x "$folder/mikantrack.sh" || { echo "mikantrack.sh is not at the folder root"; exit 1; }
+          failed=0
+          for elf in "$folder/MikanTrack" "$folder"/lib*.so*; do
+            resolved="$(ldd "$elf")"
+            if grep -q "not found" <<< "$resolved"; then
+              echo "::error::$(basename "$elf") links a library that is not found:"
+              echo "$resolved"
+              failed=1
+            fi
+            if grep -qF "$GITHUB_WORKSPACE" <<< "$resolved"; then
+              echo "::error::$(basename "$elf") resolves a library from the workspace:"
+              echo "$resolved"
+              failed=1
+            fi
+          done
+          [ "$failed" -eq 0 ] || exit 1
+          echo "===== ldd MikanTrack ====="
+          ldd "$folder/MikanTrack"
+          cd "$RUNNER_TEMP"
+          for flag in --test-vmc --loc-test; do
+            set +e
+            "$folder/mikantrack.sh" "$flag"
+            code=$?
+            set -e
+            log="$folder/${flag#--}.log"
+            echo "===== ${flag#--}.log ====="
+            if [ -f "$log" ]; then cat "$log"; fi
+            if [ "$code" -ne 0 ]; then
+              echo "$flag failed with exit code $code"
+              exit 1
+            fi
+          done
+
+      # Extract the cuda tarball over the same folder. The CUDA provider library carries
+      # no run path: in the app the binary's run path and the app's own loading of the
+      # NVIDIA libraries by path find them, which LD_LIBRARY_PATH stands in for here. Every library the provider libraries and the
+      # NVIDIA libraries link that the folder holds must resolve to the folder's copy.
+      # The runner has no NVIDIA driver, so no CUDA session can be made: a model load
+      # must fall back to the CPU provider cleanly with the NVIDIA libraries present, which
+      # --test-charuco shows, as it loads the hand models. On a machine with the driver
+      # the same load runs on CUDA.
+      - name: Smoke test the cuda tarball
+        run: |
+          smoke="$RUNNER_TEMP/smoke"
+          tar -xzf dist/MikanTrack_*_Linux64_cuda.tar.gz -C "$smoke"
+          folder="$(echo "$smoke"/MikanTrack_*_Linux64)"
+          test -f "$folder/libonnxruntime_providers_cuda.so" || { echo "the CUDA provider is not in the folder"; exit 1; }
+          failed=0
+          for elf in "$folder"/libonnxruntime_providers_*.so "$folder"/libcu*.so* "$folder"/libnvrtc*.so*; do
+            resolved="$(LD_LIBRARY_PATH="$folder" ldd "$elf")"
+            if grep -q "not found" <<< "$resolved"; then
+              echo "::error::$(basename "$elf") links a library that is not found:"
+              echo "$resolved"
+              failed=1
+            fi
+            while read -r name arrow path rest; do
+              if [ "$arrow" = "=>" ] && [ -e "$folder/$name" ] && [ "$path" != "$folder/$name" ]; then
+                echo "::error::$(basename "$elf") resolves $name to $path, not the folder's copy"
+                failed=1
+              fi
+            done <<< "$resolved"
+          done
+          [ "$failed" -eq 0 ] || exit 1
+          echo "===== ldd libonnxruntime_providers_cuda.so ====="
+          LD_LIBRARY_PATH="$folder" ldd "$folder/libonnxruntime_providers_cuda.so"
+          cd "$RUNNER_TEMP"
+          set +e
+          "$folder/mikantrack.sh" --test-charuco
+          code=$?
+          set -e
+          echo "===== test-charuco.log ====="
+          cat "$folder/test-charuco.log" || true
+          if [ "$code" -ne 0 ]; then
+            echo "--test-charuco failed with exit code $code"
+            exit 1
+          fi
+          grep -qE "falling back to CPU|EP: CUDA" "$folder/test-charuco.log" || { echo "--test-charuco did not try the CUDA provider"; exit 1; }
+
+      # The draft job takes the tarballs from here, and a dry run stops here. They are
+      # compressed already, so the artifact stores them as they are.
+      - name: Upload release artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: MikanTrack-Release-Linux
+          path: |
+            dist/MikanTrack_*_Linux64.tar.gz
+            dist/MikanTrack_*_Linux64_cuda.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  # A tag push only, once both builds have passed: a manual dry run stops at the workflow
+  # artifacts above
+  draft-release:
+    if: github.event_name == 'push'
+    needs: [release-windows, release-linux]
+    runs-on: ubuntu-24.04
+
+    # Creates a release object on this repository
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: MikanTrack-Release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Draft the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/MikanTrack_*_Win64.zip --draft --generate-notes --verify-tag
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" \
+            dist/MikanTrack_*_Win64.zip \
+            dist/MikanTrack_*_Linux64.tar.gz \
+            dist/MikanTrack_*_Linux64_cuda.tar.gz \
+            --repo "$GITHUB_REPOSITORY" --draft --generate-notes --verify-tag

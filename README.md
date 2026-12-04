@@ -203,6 +203,36 @@ Developer reference lives in [docs/reference/](docs/reference/):
 
 [docs/plan.md](docs/plan.md) is the living plan, [LEARNINGS.md](LEARNINGS.md) the experiment history, and [CLAUDE.md](CLAUDE.md) the guide for AI-assisted sessions.
 
+## Installing a release
+
+Each [release](https://github.com/MikanXR/MikanTrack/releases) has a Windows zip
+and two Linux tarballs.
+
+On Windows, unpack `MikanTrack_<version>_Win64.zip` anywhere and run
+`MikanTrack.exe` from the unpacked folder.
+
+On Linux the release needs glibc 2.39 or newer (Ubuntu 24.04 or a distro on its
+base, or a newer one). Unpack `MikanTrack_<version>_Linux64.tar.gz` and start the
+app through the launcher in the folder it makes, which runs the app with that
+folder as its working directory, where it finds its models:
+
+```bash
+tar -xzf MikanTrack_<version>_Linux64.tar.gz
+MikanTrack_<version>_Linux64/mikantrack.sh
+```
+
+With that file alone inference runs on the CPU. For an NVIDIA GPU with a driver
+that supports CUDA 12, also unpack `MikanTrack_<version>_Linux64_cuda.tar.gz`
+(about 1.4 GB) in the same place. It adds the CUDA libraries to the same folder,
+and the app uses them on its next start:
+
+```bash
+tar -xzf MikanTrack_<version>_Linux64_cuda.tar.gz
+```
+
+The app runs on X11, or under XWayland in a Wayland session. To use Joy-Cons as
+wrist IMUs, see the Joy-Con note under [Building](#building).
+
 ## Building
 
 Windows 10/11, Visual Studio 2026 (CMake >= 4.2) or Visual Studio 2022 (CMake >= 3.22).
@@ -228,7 +258,7 @@ cmake --build build --parallel
 cd build/bin && ./MikanTrack
 ```
 
-The Linux build runs inference on the CPU.
+Without `--cuda` the Linux build runs inference on the CPU.
 
 To use Joy-Cons as wrist IMUs on Linux, pair them in the system's Bluetooth
 settings. The app opens their raw HID nodes, which a udev rule must grant to
@@ -238,7 +268,8 @@ press Grant Access in its Inspector. The system asks for your password once,
 the app installs its own rule, and the controller opens without a restart.
 
 If that cannot run (no `pkexec`, or no password prompt in your session), the
-Inspector shows the commands to run instead. From the source checkout they are:
+Inspector shows the commands to run instead. From the source checkout, or from the
+unpacked release folder, which holds the rule at the same path, they are:
 
 ```bash
 sudo cp resources/linux/70-mikantrack-joycon.rules /etc/udev/rules.d/

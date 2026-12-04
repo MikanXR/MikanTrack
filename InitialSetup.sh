@@ -120,6 +120,14 @@ if [[ ! -d opencv ]]; then
 	rm -rf opencv-src opencv-build
 fi
 
+# OpenCV's own license text, which its install leaves out and a package that bundles the
+# libraries carries beside the third-party texts the install does write
+OPENCV_LICENSE="opencv/share/licenses/opencv4/LICENSE"
+if [[ ! -f "${OPENCV_LICENSE}" ]]; then
+	mkdir -p "$(dirname "${OPENCV_LICENSE}")"
+	download "https://raw.githubusercontent.com/opencv/opencv/${OPENCV_VERSION}/LICENSE" "${OPENCV_LICENSE}"
+fi
+
 # ONNX Runtime, from the same NuGet feed the Windows script uses. A .nupkg is a zip holding the
 # headers and a native library per platform. Only the headers, the Linux libraries and the license
 # texts are kept, in the layout the Windows package has. Without --cuda it is the CPU package. With
