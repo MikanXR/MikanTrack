@@ -275,7 +275,7 @@ private:
 	ImuServiceConfig m_config;
 	// Touched ONLY by the discovery worker once started (created before the
 	// worker starts, destroyed after it joins)
-	std::unique_ptr<class JoyconDeviceManager> m_deviceManager;
+	std::unique_ptr<IImuDeviceManager> m_deviceManager;
 	// Vision-thread state
 	std::vector<std::unique_ptr<ImuDeviceTracker>> m_trackers;
 	std::vector<ImuSample> m_sampleScratch;

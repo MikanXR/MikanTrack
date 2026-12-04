@@ -6,12 +6,23 @@ project(MikanTrack VERSION 0.1.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-if(NOT MSVC)
-    message(FATAL_ERROR "MikanTrack is Windows/MSVC only")
+# Windows builds with MSVC and Linux with the system GCC. No other platform
+# has a capture backend or a dependency setup.
+if(WIN32)
+    if(NOT MSVC)
+        message(FATAL_ERROR "MikanTrack builds with MSVC on Windows")
+    endif()
+elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "MikanTrack builds on Windows and Linux only")
 endif()
 
-add_compile_options(/MP /W3)
-add_compile_definitions(NOMINMAX _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN GLM_ENABLE_EXPERIMENTAL)
+if(WIN32)
+    add_compile_options(/MP /W3)
+    add_compile_definitions(NOMINMAX _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN)
+else()
+    add_compile_options(-Wall)
+endif()
+add_compile_definitions(GLM_ENABLE_EXPERIMENTAL)
 
 set(ROOT_DIR ${CMAKE_CURRENT_LIST_DIR})
 set(DEPS_DIR ${ROOT_DIR}/deps)
@@ -20,7 +31,7 @@ set(THIRDPARTY_DIR ${ROOT_DIR}/thirdparty)
 # ---------------------------------------------------------------- shared sources
 # MikanCommon holds the sources this repo shares with MikanXR: the logger, the
 # path, string and OS helpers, the profiler macros, the GLM math helpers, the frame timer, the automation socket and protocol, the OpenCV type converters, the video device
-# interfaces, and the Media Foundation capture backend. It builds no library. Its file lists are compiled
+# interfaces, the SHA-256 helper, and the Media Foundation and V4L2 capture backends. It builds no library. Its file lists are compiled
 # straight into the exe. The pin is a full commit, so a build is reproducible.
 # Setting FETCHCONTENT_SOURCE_DIR_MIKANCOMMON builds against a local checkout
 # in its place, and the status line shows which was used.
@@ -28,49 +39,87 @@ include(FetchContent)
 FetchContent_Declare(
     MikanCommon
     GIT_REPOSITORY "https://github.com/MikanXR/MikanCommon"
-    GIT_TAG        "2900a637f8206b267cc6d03a0a098ac73a5f126c"
+    GIT_TAG        "5607ad6751b2fdf63f75a8fd397ea31664a03308"
 )
 FetchContent_MakeAvailable(MikanCommon)
 include(${mikancommon_SOURCE_DIR}/cmake/MikanCommonSources.cmake)
 message(STATUS "MikanCommon sources: ${mikancommon_SOURCE_DIR}")
 
 # ---------------------------------------------------------------- deps
-# SDL2 (prebuilt)
-set(SDL2_DIR ${DEPS_DIR}/SDL2-2.30.10)
-set(SDL2_INCLUDE_DIR ${SDL2_DIR}/include)
-set(SDL2_LIBRARIES ${SDL2_DIR}/lib/x64/SDL2.lib ${SDL2_DIR}/lib/x64/SDL2main.lib)
-set(SDL2_DLL ${SDL2_DIR}/lib/x64/SDL2.dll)
+if(WIN32)
+    # SDL2 (prebuilt)
+    set(SDL2_DIR ${DEPS_DIR}/SDL2-2.30.10)
+    set(SDL2_INCLUDE_DIR ${SDL2_DIR}/include)
+    set(SDL2_LIBRARIES ${SDL2_DIR}/lib/x64/SDL2.lib ${SDL2_DIR}/lib/x64/SDL2main.lib)
+    set(SDL2_DLL ${SDL2_DIR}/lib/x64/SDL2.dll)
 
-# GLEW (prebuilt)
-set(GLEW_DIR ${DEPS_DIR}/glew-2.2.0)
-set(GLEW_INCLUDE_DIR ${GLEW_DIR}/include)
-set(GLEW_LIBRARIES ${GLEW_DIR}/lib/Release/x64/glew32.lib)
-set(GLEW_DLL ${GLEW_DIR}/bin/Release/x64/glew32.dll)
+    # GLEW (prebuilt)
+    set(GLEW_DIR ${DEPS_DIR}/glew-2.2.0)
+    set(GLEW_INCLUDE_DIR ${GLEW_DIR}/include)
+    set(GLEW_LIBRARIES ${GLEW_DIR}/lib/Release/x64/glew32.lib)
+    set(GLEW_DLL ${GLEW_DIR}/bin/Release/x64/glew32.dll)
 
-# OpenCV (prebuilt, opencv_world)
-set(OpenCV_DIR ${DEPS_DIR}/opencv/build)
-# The Windows pack's OpenCVConfig.cmake maps MSVC_VERSION to a runtime folder only up to
-# 194x (VS2022) and finds no binaries for the VS2026 compiler. The pack ships vc16 binaries,
-# which toolsets since VS2015 link against, so name them directly for newer compilers.
-if(MSVC_VERSION GREATER_EQUAL 1950 AND NOT DEFINED OpenCV_RUNTIME)
-    set(OpenCV_ARCH x64)
-    set(OpenCV_RUNTIME vc16)
+    # OpenGL
+    set(OPENGL_LIBRARIES opengl32)
+
+    # OpenCV (prebuilt, opencv_world)
+    set(OpenCV_DIR ${DEPS_DIR}/opencv/build)
+    # The Windows pack's OpenCVConfig.cmake maps MSVC_VERSION to a runtime folder only up to
+    # 194x (VS2022) and finds no binaries for the VS2026 compiler. The pack ships vc16 binaries,
+    # which toolsets since VS2015 link against, so name them directly for newer compilers.
+    if(MSVC_VERSION GREATER_EQUAL 1950 AND NOT DEFINED OpenCV_RUNTIME)
+        set(OpenCV_ARCH x64)
+        set(OpenCV_RUNTIME vc16)
+    endif()
+    find_package(OpenCV REQUIRED PATHS ${OpenCV_DIR} NO_DEFAULT_PATH)
+
+    # ONNX Runtime w/ DirectML (from nuget package)
+    set(ONNXRUNTIME_DIR ${DEPS_DIR}/onnxruntime)
+    set(ONNXRUNTIME_INCLUDE_DIR ${ONNXRUNTIME_DIR}/build/native/include)
+    set(ONNXRUNTIME_LIBRARIES ${ONNXRUNTIME_DIR}/runtimes/win-x64/native/onnxruntime.lib)
+    set(ONNXRUNTIME_DLL ${ONNXRUNTIME_DIR}/runtimes/win-x64/native/onnxruntime.dll)
+    set(DIRECTML_DLL ${DEPS_DIR}/directml/bin/x64-win/DirectML.dll)
+else()
+    # SDL2, GLEW, OpenGL, libjpeg (the V4L2 backend's Motion-JPEG decoder) and
+    # OpenSSL's libcrypto (SHA-256) come from the system packages
+    find_package(SDL2 REQUIRED)
+    set(SDL2_INCLUDE_DIR ${SDL2_INCLUDE_DIRS})
+    set(SDL2_LIBRARIES SDL2::SDL2)
+
+    find_package(GLEW REQUIRED)
+    set(GLEW_INCLUDE_DIR "")
+    set(GLEW_LIBRARIES GLEW::GLEW)
+
+    set(OpenGL_GL_PREFERENCE GLVND)
+    find_package(OpenGL REQUIRED)
+    set(OPENGL_LIBRARIES OpenGL::GL)
+
+    find_package(JPEG REQUIRED)
+    find_package(OpenSSL REQUIRED)
+    find_package(Threads REQUIRED)
+
+    # OpenCV, built from source into deps/opencv by InitialSetup.sh
+    find_package(OpenCV REQUIRED PATHS ${DEPS_DIR}/opencv/lib/cmake/opencv4 NO_DEFAULT_PATH)
+
+    # ONNX Runtime (CPU, from the nuget package), linked by path
+    set(ONNXRUNTIME_DIR ${DEPS_DIR}/onnxruntime)
+    set(ONNXRUNTIME_INCLUDE_DIR ${ONNXRUNTIME_DIR}/build/native/include)
+    set(ONNXRUNTIME_LIB_DIR ${ONNXRUNTIME_DIR}/runtimes/linux-x64/native)
+    set(ONNXRUNTIME_LIBRARIES ${ONNXRUNTIME_LIB_DIR}/libonnxruntime.so)
+    if(NOT EXISTS ${ONNXRUNTIME_LIBRARIES})
+        message(FATAL_ERROR "ONNX Runtime not found under deps/onnxruntime: run InitialSetup.sh")
+    endif()
 endif()
-find_package(OpenCV REQUIRED PATHS ${OpenCV_DIR} NO_DEFAULT_PATH)
-
-# ONNX Runtime w/ DirectML (from nuget package)
-set(ONNXRUNTIME_DIR ${DEPS_DIR}/onnxruntime)
-set(ONNXRUNTIME_INCLUDE_DIR ${ONNXRUNTIME_DIR}/build/native/include)
-set(ONNXRUNTIME_LIBRARIES ${ONNXRUNTIME_DIR}/runtimes/win-x64/native/onnxruntime.lib)
-set(ONNXRUNTIME_DLL ${ONNXRUNTIME_DIR}/runtimes/win-x64/native/onnxruntime.dll)
-set(DIRECTML_DLL ${DEPS_DIR}/directml/bin/x64-win/DirectML.dll)
 
 # Oculus LipSync native SDK (a manual download under the Oculus SDK License,
 # which the setup script cannot fetch). The Oculus mouth model compiles only
-# when it is present; without it the Audio panel hides that entry.
+# when it is present; without it the Audio panel hides that entry. The SDK
+# ships Windows binaries only.
 set(OVRLIPSYNC_DIR ${DEPS_DIR}/OVRLipSyncNative)
 set(MIKANTRACK_OVRLIPSYNC OFF)
-if(EXISTS ${OVRLIPSYNC_DIR}/Include/OVRLipSync.h)
+if(NOT WIN32)
+    message(STATUS "Oculus LipSync SDK: Windows only, the Oculus mouth model is not built")
+elseif(EXISTS ${OVRLIPSYNC_DIR}/Include/OVRLipSync.h)
     set(MIKANTRACK_OVRLIPSYNC ON)
     set(OVRLIPSYNC_INCLUDE_DIR ${OVRLIPSYNC_DIR}/Include)
     set(OVRLIPSYNC_LIBRARIES
@@ -165,10 +214,14 @@ endforeach()
 
 message(STATUS "Branding: ${MIKAN_BRANDING_PATH}")
 
-# Both files are compiled into the exe by this resource script, the icon as
-# the app icon and the splash image as raw data the app decodes at startup
-set(WINAPP_RESOURCES_RC ${CMAKE_CURRENT_BINARY_DIR}/winapp_resources.rc)
-configure_file(${ROOT_DIR}/src/winapp_resources.rc.in ${WINAPP_RESOURCES_RC} @ONLY)
+# On Windows both files are compiled into the exe by this resource script, the
+# icon as the app icon and the splash image as raw data the app decodes at
+# startup. A Linux build embeds neither yet.
+set(WINAPP_RESOURCES_RC)
+if(WIN32)
+    set(WINAPP_RESOURCES_RC ${CMAKE_CURRENT_BINARY_DIR}/winapp_resources.rc)
+    configure_file(${ROOT_DIR}/src/winapp_resources.rc.in ${WINAPP_RESOURCES_RC} @ONLY)
+endif()
 
 # ---------------------------------------------------------------- sources
 file(GLOB APP_SRC          ${ROOT_DIR}/src/App/*.h          ${ROOT_DIR}/src/App/*.cpp)
@@ -177,7 +230,11 @@ file(GLOB UTILITY_SRC      ${ROOT_DIR}/src/Utility/*.h      ${ROOT_DIR}/src/Util
 file(GLOB MATH_SRC         ${ROOT_DIR}/src/Math/*.h         ${ROOT_DIR}/src/Math/*.cpp)
 file(GLOB VIDEO_SRC        ${ROOT_DIR}/src/Video/*.h        ${ROOT_DIR}/src/Video/*.cpp)
 file(GLOB IMU_SRC          ${ROOT_DIR}/src/Imu/*.h          ${ROOT_DIR}/src/Imu/*.cpp)
-file(GLOB IMU_JOYCON_SRC   ${ROOT_DIR}/src/Imu/Joycon/*.h   ${ROOT_DIR}/src/Imu/Joycon/*.cpp)
+# The Joy-Con backend reads the Windows HID API, so a Linux build has no IMU backend
+set(IMU_JOYCON_SRC)
+if(WIN32)
+    file(GLOB IMU_JOYCON_SRC ${ROOT_DIR}/src/Imu/Joycon/*.h ${ROOT_DIR}/src/Imu/Joycon/*.cpp)
+endif()
 file(GLOB CALIBRATION_SRC  ${ROOT_DIR}/src/Calibration/*.h  ${ROOT_DIR}/src/Calibration/*.cpp)
 file(GLOB VISION_SRC       ${ROOT_DIR}/src/Vision/*.h       ${ROOT_DIR}/src/Vision/*.cpp)
 file(GLOB TRACKING_SRC     ${ROOT_DIR}/src/Tracking/*.h     ${ROOT_DIR}/src/Tracking/*.cpp)
@@ -199,10 +256,23 @@ set(MIKAN_COMMON_SRC
     ${MIKAN_COMMON_OPENCV_SOURCES}
     ${MIKAN_COMMON_CALIBRATION_SOURCES}
     ${MIKAN_COMMON_VIDEO_SOURCES}
-    ${MIKAN_COMMON_WMFVIDEO_SOURCES}
 )
+# The capture backend: Media Foundation on Windows, V4L2 on Linux
+if(WIN32)
+    list(APPEND MIKAN_COMMON_SRC ${MIKAN_COMMON_WMFVIDEO_SOURCES})
+    set(MIKAN_COMMON_CAPTURE_INCLUDE_DIR ${MIKAN_COMMON_WMFVIDEO_INCLUDE_DIR})
+else()
+    list(APPEND MIKAN_COMMON_SRC ${MIKAN_COMMON_V4L2VIDEO_SOURCES})
+    set(MIKAN_COMMON_CAPTURE_INCLUDE_DIR ${MIKAN_COMMON_V4L2VIDEO_INCLUDE_DIR})
+endif()
 
-add_executable(MikanTrack WIN32
+# WIN32 makes the Windows exe a GUI subsystem program, with no console window attached
+set(MIKANTRACK_EXE_KIND)
+if(WIN32)
+    set(MIKANTRACK_EXE_KIND WIN32)
+endif()
+
+add_executable(MikanTrack ${MIKANTRACK_EXE_KIND}
     ${ROOT_DIR}/src/main.cpp
     ${WINAPP_RESOURCES_RC}
     ${APP_SRC}
@@ -258,9 +328,8 @@ target_include_directories(MikanTrack PRIVATE
     ${MIKAN_COMMON_OPENCV_INCLUDE_DIR}
     ${MIKAN_COMMON_CALIBRATION_INCLUDE_DIR}
     ${MIKAN_COMMON_VIDEO_INCLUDE_DIR}
-    ${MIKAN_COMMON_WMFVIDEO_INCLUDE_DIR}
+    ${MIKAN_COMMON_CAPTURE_INCLUDE_DIR}
     ${ROOT_DIR}/src/Imu
-    ${ROOT_DIR}/src/Imu/Joycon
     ${ROOT_DIR}/src/Calibration
     ${ROOT_DIR}/src/Vision
     ${ROOT_DIR}/src/Tracking
@@ -293,18 +362,37 @@ target_link_libraries(MikanTrack PRIVATE
     ${GLEW_LIBRARIES}
     ${OpenCV_LIBS}
     ${ONNXRUNTIME_LIBRARIES}
-    opengl32
-    # Media Foundation (webcam capture)
-    mfplat mf mfuuid mfreadwrite wmcodecdspuuid
-    # HID (Joy-Con / IMU devices over Bluetooth)
-    hid setupapi
-    # misc win32
-    winmm shlwapi ws2_32
-    # SHA-256 of the loaded avatar file (Windows CNG)
-    bcrypt
-    # common dialogs (tinyfiledialogs)
-    comdlg32 ole32
+    ${OPENGL_LIBRARIES}
+    # The shared utility set (SHA-256 of the loaded avatar file)
+    ${MIKAN_COMMON_UTILITY_LIBS}
 )
+
+if(WIN32)
+    target_include_directories(MikanTrack PRIVATE ${ROOT_DIR}/src/Imu/Joycon)
+    target_link_libraries(MikanTrack PRIVATE
+        # Media Foundation (webcam capture)
+        mfplat mf mfuuid mfreadwrite wmcodecdspuuid
+        # HID (Joy-Con / IMU devices over Bluetooth)
+        hid setupapi
+        # misc win32
+        winmm shlwapi ws2_32
+        # common dialogs (tinyfiledialogs)
+        comdlg32 ole32
+    )
+else()
+    target_link_libraries(MikanTrack PRIVATE
+        # V4L2 capture (libjpeg decodes the Motion-JPEG modes)
+        ${MIKAN_COMMON_V4L2VIDEO_LIBS}
+        Threads::Threads
+    )
+
+    # The binary and the files it runs with go to build/bin. The build tree
+    # runs in place: CMake adds the deps/ library folders to the build run path
+    # beside the binary's own folder.
+    set_target_properties(MikanTrack PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+        BUILD_RPATH "$ORIGIN")
+endif()
 
 # ImGui GL loader: use GLEW (already linked) instead of the built-in loader
 target_compile_definitions(MikanTrack PRIVATE IMGUI_IMPL_OPENGL_LOADER_GLEW GLEW_NO_GLU)
@@ -321,7 +409,11 @@ if(MIKANTRACK_TRACY)
         MIKAN_TRACY TRACY_ENABLE TRACY_ON_DEMAND TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST
         TRACY_DATA_PORT=${MIKANTRACK_TRACY_PORT})
     target_include_directories(MikanTrack PRIVATE ${TRACY_DIR})
-    target_link_libraries(MikanTrack PRIVATE dbghelp)
+    if(WIN32)
+        target_link_libraries(MikanTrack PRIVATE dbghelp)
+    else()
+        target_link_libraries(MikanTrack PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
+    endif()
 endif()
 
 if(MIKANTRACK_OVRLIPSYNC)
@@ -337,14 +429,18 @@ set_property(TARGET MikanTrack PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_
 set_property(DIRECTORY ${CMAKE_CURRENT_LIST_DIR} PROPERTY VS_STARTUP_PROJECT MikanTrack)
 
 # ---------------------------------------------------------------- post-build copies
+if(WIN32)
+    add_custom_command(TARGET MikanTrack POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SDL2_DLL} $<TARGET_FILE_DIR:MikanTrack>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GLEW_DLL} $<TARGET_FILE_DIR:MikanTrack>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ONNXRUNTIME_DLL} $<TARGET_FILE_DIR:MikanTrack>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DIRECTML_DLL} $<TARGET_FILE_DIR:MikanTrack>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${OpenCV_DIR}/x64/vc16/bin/opencv_world4100$<$<CONFIG:Debug>:d>.dll
+            $<TARGET_FILE_DIR:MikanTrack>
+    )
+endif()
 add_custom_command(TARGET MikanTrack POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SDL2_DLL} $<TARGET_FILE_DIR:MikanTrack>
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GLEW_DLL} $<TARGET_FILE_DIR:MikanTrack>
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ONNXRUNTIME_DLL} $<TARGET_FILE_DIR:MikanTrack>
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DIRECTML_DLL} $<TARGET_FILE_DIR:MikanTrack>
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${OpenCV_DIR}/x64/vc16/bin/opencv_world4100$<$<CONFIG:Debug>:d>.dll
-        $<TARGET_FILE_DIR:MikanTrack>
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${ROOT_DIR}/models $<TARGET_FILE_DIR:MikanTrack>/models
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${ROOT_DIR}/resources $<TARGET_FILE_DIR:MikanTrack>/resources
 )

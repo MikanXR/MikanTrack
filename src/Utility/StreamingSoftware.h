@@ -3,8 +3,9 @@
 #include <chrono>
 #include <string>
 
-// The streaming program an executable's file name belongs to ("obs64.exe" is
-// "OBS Studio"), nullptr for any other program. Letter case is ignored.
+// The streaming program a process name from this platform's process list
+// belongs to ("obs64.exe" on Windows and "obs" on Linux are "OBS Studio"),
+// nullptr for any other program. Letter case is ignored.
 const char* matchStreamingProcessName(const std::string& exeName);
 
 // Whether a streaming program is running, from the system's process list.

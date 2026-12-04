@@ -1,6 +1,15 @@
 // Winsock before the shared include block, so no windows.h gets in first
+#if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #include "TestCommon.h"
 
@@ -25,6 +34,49 @@ void check(bool bCondition, const std::string& what)
 	}
 }
 
+// The platform's socket type and the calls whose names differ between Winsock
+// and POSIX sockets
+#if defined(_WIN32)
+using ClientSocket= SOCKET;
+const ClientSocket k_invalidClientSocket= INVALID_SOCKET;
+
+void closeClientSocket(ClientSocket socketHandle)
+{
+	::closesocket(socketHandle);
+}
+
+void setClientNonBlocking(ClientSocket socketHandle)
+{
+	u_long mode= 1;
+	::ioctlsocket(socketHandle, FIONBIO, &mode);
+}
+
+bool lastReceiveWouldBlock()
+{
+	return WSAGetLastError() == WSAEWOULDBLOCK;
+}
+#else
+using ClientSocket= int;
+const ClientSocket k_invalidClientSocket= -1;
+
+void closeClientSocket(ClientSocket socketHandle)
+{
+	::close(socketHandle);
+}
+
+void setClientNonBlocking(ClientSocket socketHandle)
+{
+	const int flags= ::fcntl(socketHandle, F_GETFL, 0);
+	if (flags >= 0)
+		::fcntl(socketHandle, F_SETFL, flags | O_NONBLOCK);
+}
+
+bool lastReceiveWouldBlock()
+{
+	return errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR;
+}
+#endif
+
 // A loopback client that polls the server while it waits for each reply, since
 // the server has no thread of its own
 class TestClient
@@ -33,8 +85,10 @@ public:
 	TestClient(AutomationServer& server, uint16_t port)
 		: m_server(server)
 	{
+#if defined(_WIN32)
 		WSADATA wsaData;
 		m_bWinsockStarted= ::WSAStartup(MAKEWORD(2, 2), &wsaData) == 0;
+#endif
 
 		m_socket= ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 		sockaddr_in addr{};
@@ -43,24 +97,25 @@ public:
 		addr.sin_port= htons(port);
 		if (::connect(m_socket, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0)
 		{
-			::closesocket(m_socket);
-			m_socket= INVALID_SOCKET;
+			closeClientSocket(m_socket);
+			m_socket= k_invalidClientSocket;
 			return;
 		}
 
-		u_long mode= 1;
-		::ioctlsocket(m_socket, FIONBIO, &mode);
+		setClientNonBlocking(m_socket);
 	}
 
 	~TestClient()
 	{
-		if (m_socket != INVALID_SOCKET)
-			::closesocket(m_socket);
+		if (m_socket != k_invalidClientSocket)
+			closeClientSocket(m_socket);
+#if defined(_WIN32)
 		if (m_bWinsockStarted)
 			::WSACleanup();
+#endif
 	}
 
-	bool isConnected() const { return m_socket != INVALID_SOCKET; }
+	bool isConnected() const { return m_socket != k_invalidClientSocket; }
 
 	// Sends one command and reads its framed reply. Returns false on a timeout
 	// or a closed connection.
@@ -68,7 +123,7 @@ public:
 	{
 		outLines.clear();
 		const std::string wire= command + "\n";
-		if (::send(m_socket, wire.c_str(), (int)wire.size(), 0) != (int)wire.size())
+		if ((int)::send(m_socket, wire.c_str(), (int)wire.size(), 0) != (int)wire.size())
 			return false;
 
 		std::string countLine;
@@ -95,10 +150,10 @@ public:
 		{
 			m_server.poll();
 			char buffer[64];
-			const int received= ::recv(m_socket, buffer, sizeof(buffer), 0);
+			const int received= (int)::recv(m_socket, buffer, sizeof(buffer), 0);
 			if (received == 0)
 				return true;
-			if (received < 0 && WSAGetLastError() != WSAEWOULDBLOCK)
+			if (received < 0 && !lastReceiveWouldBlock())
 				return true;
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
@@ -124,12 +179,12 @@ private:
 			m_server.poll();
 
 			char buffer[1024];
-			const int received= ::recv(m_socket, buffer, sizeof(buffer), 0);
+			const int received= (int)::recv(m_socket, buffer, sizeof(buffer), 0);
 			if (received > 0)
 				m_buffer.append(buffer, (size_t)received);
 			else if (received == 0)
 				return false;
-			else if (WSAGetLastError() != WSAEWOULDBLOCK)
+			else if (!lastReceiveWouldBlock())
 				return false;
 			else
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -138,9 +193,11 @@ private:
 	}
 
 	AutomationServer& m_server;
-	SOCKET m_socket= INVALID_SOCKET;
+	ClientSocket m_socket= k_invalidClientSocket;
 	std::string m_buffer;
+#if defined(_WIN32)
 	bool m_bWinsockStarted= false;
+#endif
 };
 
 void testTokenizer()

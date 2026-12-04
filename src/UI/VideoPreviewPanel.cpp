@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "GlTexture.h"
+#include "OnnxSession.h"
 
 VideoPreviewPanel::VideoPreviewPanel()
 {
@@ -267,7 +268,7 @@ VideoPreviewPanel::PaneClicks VideoPreviewPanel::drawPanes(const std::vector<con
 				ImVec2(hudPos.x + hudSize.x + 4.f, hudPos.y + hudSize.y + 2.f),
 				IM_COL32(0, 0, 0, 160), 3.f);
 
-			const bool bGpu= executionProvider != nullptr && strstr(executionProvider, "DirectML") != nullptr;
+			const bool bGpu= OnnxSession::isGpuProvider(executionProvider);
 			drawList->AddText(hudPos, bGpu ? IM_COL32(120, 255, 120, 255) : IM_COL32(255, 220, 100, 255), hud.c_str());
 			hudBottom= hudPos.y + hudSize.y + 2.f;
 		}

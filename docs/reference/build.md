@@ -6,21 +6,33 @@ How MikanTrack is configured and built: toolchain, dependency setup, the CMake t
 
 ## Toolchain
 
-- Windows 10/11 only, MSVC via Visual Studio 2026 or 2022, x64 only.
-- CMake minimum 3.15 (`cmake_minimum_required` in the root `CMakeLists.txt`). The `Visual Studio 18 2026` generator needs CMake 4.2 or newer.
-- The root `CMakeLists.txt` guards on `MSVC`: `if(NOT MSVC) message(FATAL_ERROR "MikanTrack is Windows/MSVC only") endif()`. There is no non-Windows configuration path.
-- C++20 (`CMAKE_CXX_STANDARD 20`), `/MP /W3`, with `NOMINMAX`, `_CRT_SECURE_NO_WARNINGS`, `WIN32_LEAN_AND_MEAN`, and `GLM_ENABLE_EXPERIMENTAL` defined globally. The project also enables the C language, solely for `thirdparty/tinyfiledialogs/tinyfiledialogs.c`.
+MikanTrack builds on two platforms, x64 only:
+
+- Windows 10/11 with MSVC through Visual Studio 2026 or 2022.
+- Linux, with Ubuntu 24.04 and its system GCC 13 as the baseline, Ninja, single-config.
+
+Details:
+
+- CMake 3.22 or newer (`cmake_minimum_required` in the root `CMakeLists.txt`, MikanCommon's own minimum). The `Visual Studio 18 2026` generator needs CMake 4.2 or newer.
+- The root `CMakeLists.txt` branches on `WIN32` and `CMAKE_SYSTEM_NAME STREQUAL "Linux"`, refuses any other platform, and on Windows refuses a compiler other than MSVC.
+- C++20 (`CMAKE_CXX_STANDARD 20`) with `GLM_ENABLE_EXPERIMENTAL` defined globally. On Windows `/MP /W3`, with `NOMINMAX`, `_CRT_SECURE_NO_WARNINGS` and `WIN32_LEAN_AND_MEAN` defined globally. On Linux `-Wall`, without `-Werror`. The project also enables the C language, solely for `thirdparty/tinyfiledialogs/tinyfiledialogs.c`.
 - The whole project is one file: a single `CMakeLists.txt` at the repo root configuring a single target, `MikanTrack`. There is no `cmake/` subtree of included modules and no multi-target library split.
 
 ---
 
 ## Build sequence
 
-Three steps, in order:
+Three steps, in order, on Windows:
 
 1. `InitialSetup_x64.bat`: fetches submodules, dependencies, and models. Only needs rerunning when dependency versions change.
 2. `GenerateProjectFiles_X64_VS2026.bat` (or `GenerateProjectFiles_X64_VS2022.bat`): configures `build/` and produces `build/MikanTrack.slnx` (or `build/MikanTrack.sln`).
 3. `cmake --build build --config Release`, or open the solution in Visual Studio and build there.
+
+The same three on Linux:
+
+1. `./InitialSetup.sh --apt` (see Linux setup below).
+2. `tools/GenerateProjectFiles_Linux.sh`: configures `build/` with Ninja.
+3. `cmake --build build --parallel`, which writes `build/bin/MikanTrack`.
 
 ---
 
@@ -35,7 +47,7 @@ Three steps, in order:
 
 `deps/` and `models/` are both gitignored; nothing under either is checked in.
 
-### Dependencies (`deps/`)
+### Dependencies on Windows (`deps/`)
 
 | Dependency | Version | Location | Source |
 |---|---|---|---|
@@ -46,6 +58,38 @@ Three steps, in order:
 | DirectML | 1.15.4 | `deps/directml` | NuGet package `microsoft.ai.directml` |
 | Tracy viewer | 0.15.0 | `deps/tracy` | GitHub release zip, the profiler's viewer and capture tools. `RunProfiler.bat` fetches it on first use where `deps/` predates it |
 | Tracy MCP server | 0.15.0 | `deps/tracy-mcp` | A venv with `extra/mcp/requirements.txt` from PyPI, and Tracy's server Python bindings built from `thirdparty/tracy` (pybind11 and the server's libraries fetched by its CMake). `RunTracyMcp.bat` makes both on first use |
+
+### Linux setup (`InitialSetup.sh`)
+
+`InitialSetup.sh` (run from the repo root) is the Linux counterpart. Unlike the Windows script it never deletes `deps/` on a plain run: each dependency, model and file is skipped when it is already present, so a rerun after a failed step picks up where it stopped. Its flags:
+
+- `--apt`: installs the distro packages first, with `sudo`
+- `--clean`: removes `deps/` first, so every dependency is fetched again
+
+It runs `git submodule update --init --recursive` when the tree is a git checkout, then fills `deps/` and fetches the same models, avatars, bench clips and `rtm_demo.jpg` from the same URLs as `InitialSetup_x64.bat`.
+
+The `--apt` packages:
+
+- `build-essential`, `cmake`, `ninja-build`, `pkg-config`, `git`, `curl`, `unzip`
+- `libsdl2-dev`, `libglew-dev`, `libgl-dev`, `libjpeg-dev`, `libssl-dev`
+- `zenity`, which the file dialogs open
+
+On Linux, SDL2, GLEW, OpenGL, libjpeg (the V4L2 backend's Motion-JPEG decoder) and OpenSSL's libcrypto (SHA-256) come from those packages through `find_package`. `deps/` holds the two the distro does not cover:
+
+| Dependency | Version | Location | Source |
+|---|---|---|---|
+| OpenCV | 4.10.0, shared modules `core`, `imgproc`, `imgcodecs`, `calib3d`, `features2d`, `flann`, `objdetect` | `deps/opencv` | GitHub source tarball, built by the script |
+| ONNX Runtime | 1.20.1, CPU | `deps/onnxruntime` | NuGet package `microsoft.ml.onnxruntime`, its headers and `runtimes/linux-x64/native` |
+
+OpenCV is built from source because the code needs 4.7 or later for objdetect's ArUco detector, and Ubuntu 24.04 packages 4.6. The build has PNG and JPEG on, since the app decodes PNG and writes images, and has FFmpeg, GStreamer, GTK, V4L, OpenCL, IPP, the tests, the apps, Java and Python off, so it links no library the machine happens to have beyond those two codecs. ONNX Runtime comes from the same NuGet feed the Windows script uses, in the same layout, with a `libonnxruntime.so.1` link beside the library under the soname the loader asks for.
+
+Left out of a Linux build:
+
+- the Joy-Con IMU backend (`src/Imu/Joycon`, which reads the Windows HID API), in whose place `createImuDeviceManager` returns a manager that finds no device ([imu.md](./imu.md))
+- the GPU execution provider: every ONNX session runs on the CPU provider
+- the Oculus Lipsync SDK, which ships Windows binaries only
+- the app icon and the splash image, which the Windows build embeds through its resource script
+- the Tracy viewer and MCP server under `deps/`, which only the Windows scripts fetch
 
 ### Optional: the Oculus Lipsync SDK (`deps/OVRLipSyncNative`)
 
@@ -72,16 +116,17 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 
 ### Shared sources (MikanCommon)
 
-`CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and eight of them are compiled into the exe:
+`CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and eight of them are compiled into the exe, the capture backend's chosen by platform:
 
-- `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `MemoryUtils.h`
+- `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `HashUtils`, `MemoryUtils.h`, linking `MIKAN_COMMON_UTILITY_LIBS` (`bcrypt` on Windows, `OpenSSL::Crypto` on Linux)
 - `MIKAN_COMMON_COREAPP_SOURCES`: `Logger`, `ThreadUtils`, `WorkerThread`, `MikanProfiler.h`
 - `MIKAN_COMMON_MATH_SOURCES`: `MathUtility`, `MathGLM`, `Transform.h`, compiled against the `thirdparty/glm` submodule
 - `MIKAN_COMMON_APP_SOURCES`: `FrameTimer`, `AutomationSocket`, `AutomationProtocol`
-- `MIKAN_COMMON_OPENCV_SOURCES`: `OpenCVFwd.h`, `MathOpenCV`, `MathTypeConversion`, `CameraMath`, compiled against the OpenCV pack under `deps/`
+- `MIKAN_COMMON_OPENCV_SOURCES`: `OpenCVFwd.h`, `MathOpenCV`, `MathTypeConversion`, `CameraMath`, compiled against the OpenCV under `deps/`
 - `MIKAN_COMMON_CALIBRATION_SOURCES`: `CalibrationPatternTypes.h`, the four calibration pattern finders and `MonoLensDistortionCalibrator`, compiled against the same pack and `thirdparty/nlohmann_json`
 - `MIKAN_COMMON_VIDEO_SOURCES`: the video device interfaces
-- `MIKAN_COMMON_WMFVIDEO_SOURCES`: the Media Foundation capture backend
+- `MIKAN_COMMON_WMFVIDEO_SOURCES` on Windows: the Media Foundation capture backend
+- `MIKAN_COMMON_V4L2VIDEO_SOURCES` on Linux: the V4L2 capture backend, linking `MIKAN_COMMON_V4L2VIDEO_LIBS` (libjpeg)
 
 The shared files expect the following of this repository, under `src/Utility` and `src/Math` or in `CMakeLists.txt`:
 
@@ -120,11 +165,15 @@ Both `GenerateProjectFiles_X64_VS*.bat` wrappers call `tools/GenerateProjectFile
 cmake -S . -B <release build dir> -G <generator> -A x64
 ```
 
+On Linux, `tools/GenerateProjectFiles_Linux.sh` runs `cmake -G Ninja` on `build/` with `CMAKE_BUILD_TYPE` at `RelWithDebInfo` (or the `CMAKE_BUILD_TYPE` environment variable's value) and `-DMIKANTRACK_TRACY=ON`, and passes its own arguments on to cmake. `MIKAN_BUILD_TREE` names another folder under the repo to configure in place of `build/`, and `MIKAN_COMMON_DIR` works as on Windows. A release configure passes `-DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF`.
+
 An existing `build/` tree keeps the value it was configured with until the generation script, or `cmake -S . -B build -DMIKANTRACK_TRACY=ON`, runs again. With the option on, `TracyClient.cpp` joins the exe's sources and the target is compiled with `MIKAN_TRACY` (the definition the shared `MikanProfiler.h` tests), `TRACY_ENABLE`, `TRACY_ON_DEMAND`, `TRACY_ONLY_LOCALHOST`, `TRACY_NO_BROADCAST` and `TRACY_DATA_PORT` at 8286 (`MIKANTRACK_TRACY_PORT`). The port is the app's own because Tracy's default, 8086, goes to whichever program on the machine took it first, and a viewer pointed there reaches that program. With it off no Tracy header is included and no Tracy code is linked: `MikanProfiler.h` and `src/Render/ProfilerGpu.h` define their macros as empty. See [debugging.md](./debugging.md) for using it.
 
-The build defines one target: `add_executable(MikanTrack WIN32 ...)`. `WIN32` means a GUI subsystem with no console window attached, so the logger writes to `.log` files next to the exe rather than stdout being visible interactively (console output still appears when the exe is launched from a terminal). ImGui's `.cpp` files are listed directly in the target's sources and compiled into the exe; there is no separate ImGui static library.
+The build defines one target, `MikanTrack`, with the `WIN32` keyword on Windows. `WIN32` means a GUI subsystem with no console window attached, so the logger writes to `.log` files next to the exe rather than stdout being visible interactively (console output still appears when the exe is launched from a terminal). ImGui's `.cpp` files are listed directly in the target's sources and compiled into the exe; there is no separate ImGui static library.
 
-Source collection is per-directory `file(GLOB ...)` (one glob per `src/<Dir>`, e.g. `APP_SRC`, `VISION_SRC`, `TESTS_SRC`). Because glob results are captured at configure time, adding a new `.cpp` file to an existing `src/<Dir>` requires re-running CMake configure (either `GenerateProjectFiles_X64_VS*.bat` or the equivalent `cmake ..`) before it is picked up; Visual Studio's F5 build alone will not see it. Adding a whole new `src/<Dir>/` requires editing `CMakeLists.txt`: a new `file(GLOB ...)` line, adding that variable to the `add_executable` and `source_group` calls, and adding the directory to `target_include_directories`.
+On Linux the binary is written to `build/bin/MikanTrack`. Its build run path is `$ORIGIN` plus the `deps/` library folders CMake adds for the OpenCV and ONNX Runtime it links, so the build tree runs in place. The Windows resource script, the `WIN32` keyword and the Win32 link libraries are Windows only.
+
+Source collection is per-directory `file(GLOB ...)` (one glob per `src/<Dir>`, e.g. `APP_SRC`, `VISION_SRC`, `TESTS_SRC`). Because glob results are captured at configure time, adding a new `.cpp` file to an existing `src/<Dir>` requires re-running CMake configure (a generation script or the equivalent `cmake ..`) before it is picked up; Visual Studio's F5 build alone will not see it. Adding a whole new `src/<Dir>/` requires editing `CMakeLists.txt`: a new `file(GLOB ...)` line, adding that variable to the `add_executable` and `source_group` calls, and adding the directory to `target_include_directories`.
 
 OpenCV's Windows pack maps `MSVC_VERSION` to a runtime folder only up to 194x (VS2022), so under the VS2026 compiler its `OpenCVConfig.cmake` finds no binaries and configure fails. `CMakeLists.txt` presets `OpenCV_ARCH`/`OpenCV_RUNTIME` to `x64`/`vc16` for `MSVC_VERSION` 1950 and newer, the only runtime the pack ships.
 
@@ -150,9 +199,11 @@ Both files are compiled into `MikanTrack.exe` through `src/winapp_resources.rc.i
 
 A `POST_BUILD` custom command on the `MikanTrack` target:
 
-- Copies the SDL2, GLEW, ONNX Runtime, DirectML, and OpenCV (`opencv_world4100.dll`, or the `d` debug variant under a Debug config) runtime DLLs next to the exe.
-- Copies `OVRLipSync.dll` next to the exe when the optional Oculus Lipsync SDK is present.
-- `copy_directory`s `models/` and `resources/` into `<exe dir>/models` and `<exe dir>/resources`.
+- On Windows, copies the SDL2, GLEW, ONNX Runtime, DirectML, and OpenCV (`opencv_world4100.dll`, or the `d` debug variant under a Debug config) runtime DLLs next to the exe.
+- On Windows, copies `OVRLipSync.dll` next to the exe when the optional Oculus Lipsync SDK is present.
+- On both platforms, `copy_directory`s `models/` and `resources/` into `<exe dir>/models` and `<exe dir>/resources`.
+
+A Linux build copies no library: the build run path finds them where they are.
 
 `VS_DEBUGGER_WORKING_DIRECTORY` is set to the exe's own directory, which is the working directory Visual Studio's F5 launches with. This matters beyond the debugger: every model load path in the code is relative (`models/palm_detection.onnx`, `models/rtmpose_body.onnx`, ...), so the exe must be run with its current working directory set to the exe's directory. Running it with the repo root as the working directory silently fails to load models (or loads the wrong stale copy if the same exe was previously run correctly from its own directory).
 

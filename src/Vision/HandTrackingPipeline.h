@@ -13,9 +13,9 @@
 
 struct HandTrackingPipelineConfig
 {
-	// "directml" | "cpu" (session recreation requires a pipeline restart, so
+	// "gpu" | "cpu" (session recreation requires a pipeline restart, so
 	// setConfig ignores changes to this and modelDir)
-	std::string preferredEp= "directml";
+	std::string preferredEp= "gpu";
 	// model directory relative to the working directory (exe dir)
 	std::string modelDir= "models";
 

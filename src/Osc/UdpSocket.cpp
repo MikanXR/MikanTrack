@@ -7,7 +7,6 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #pragma comment(lib, "Ws2_32.lib")
-using SockLen= int;
 #ifndef SIO_UDP_CONNRESET
 #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
 #endif
@@ -19,14 +18,38 @@ using SockLen= int;
 #include <unistd.h>
 #include <fcntl.h>
 #include <cerrno>
-using SockLen= socklen_t;
-#define INVALID_SOCKET (-1)
-#define SOCKET_ERROR (-1)
-#define closesocket(s) ::close(s)
 #endif
 
 #include <cstring>
 #include <cstdio>
+
+// The stored handle is a plain integer on every platform. These convert it to
+// the platform's own socket type at each call and close it.
+namespace
+{
+#if defined(_WIN32)
+using NativeSocket= SOCKET;
+using SockLen= int;
+#else
+using NativeSocket= int;
+using SockLen= socklen_t;
+#endif
+
+template <typename THandle>
+NativeSocket toNative(THandle handle)
+{
+	return static_cast<NativeSocket>(handle);
+}
+
+void closeNativeSocket(NativeSocket socketHandle)
+{
+#if defined(_WIN32)
+	::closesocket(socketHandle);
+#else
+	::close(socketHandle);
+#endif
+}
+} // namespace
 
 UdpSocket::UdpSocket()
 	: m_socket(k_invalidSocket)
@@ -70,7 +93,7 @@ bool UdpSocket::open(const std::string& bindIP)
 		::inet_pton(AF_INET, bindIP.c_str(), &bindAddr.sin_addr);
 	}
 
-	if (::bind(static_cast<SOCKET>(m_socket), reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr)) == SOCKET_ERROR)
+	if (::bind(toNative(m_socket), reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr)) != 0)
 	{
 		close();
 		return false;
@@ -83,7 +106,7 @@ void UdpSocket::close()
 {
 	if (m_socket != k_invalidSocket)
 	{
-		::closesocket(static_cast<SOCKET>(m_socket));
+		closeNativeSocket(toNative(m_socket));
 		m_socket= k_invalidSocket;
 	}
 
@@ -106,8 +129,8 @@ bool UdpSocket::sendTo(const std::string& destIP, uint16_t port, const void* dat
 	destAddr.sin_port= htons(port);
 	::inet_pton(AF_INET, destIP.c_str(), &destAddr.sin_addr);
 
-	const int sent= ::sendto(static_cast<SOCKET>(m_socket), static_cast<const char*>(data), length, 0,
-							 reinterpret_cast<const sockaddr*>(&destAddr), sizeof(destAddr));
+	const int sent= (int)::sendto(toNative(m_socket), static_cast<const char*>(data), length, 0,
+								  reinterpret_cast<const sockaddr*>(&destAddr), sizeof(destAddr));
 
 	return sent == length;
 }
@@ -135,7 +158,7 @@ bool UdpSocket::openBound(uint16_t port, bool bBroadcast)
 	if (bBroadcast)
 	{
 		const int enable= 1;
-		::setsockopt(static_cast<SOCKET>(m_socket), SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&enable),
+		::setsockopt(toNative(m_socket), SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&enable),
 					 sizeof(enable));
 	}
 
@@ -144,18 +167,18 @@ bool UdpSocket::openBound(uint16_t port, bool bBroadcast)
 	// WSAECONNRESET error on the next receive
 	DWORD bytesReturned= 0;
 	BOOL bNewBehavior= FALSE;
-	::WSAIoctl(static_cast<SOCKET>(m_socket), SIO_UDP_CONNRESET, &bNewBehavior, sizeof(bNewBehavior), nullptr, 0,
+	::WSAIoctl(toNative(m_socket), SIO_UDP_CONNRESET, &bNewBehavior, sizeof(bNewBehavior), nullptr, 0,
 			   &bytesReturned, nullptr, nullptr);
 
 	u_long nonBlocking= 1;
-	if (::ioctlsocket(static_cast<SOCKET>(m_socket), FIONBIO, &nonBlocking) == SOCKET_ERROR)
+	if (::ioctlsocket(toNative(m_socket), FIONBIO, &nonBlocking) != 0)
 	{
 		close();
 		return false;
 	}
 #else
-	const int flags= ::fcntl(m_socket, F_GETFL, 0);
-	if (flags < 0 || ::fcntl(m_socket, F_SETFL, flags | O_NONBLOCK) < 0)
+	const int flags= ::fcntl(toNative(m_socket), F_GETFL, 0);
+	if (flags < 0 || ::fcntl(toNative(m_socket), F_SETFL, flags | O_NONBLOCK) < 0)
 	{
 		close();
 		return false;
@@ -166,7 +189,7 @@ bool UdpSocket::openBound(uint16_t port, bool bBroadcast)
 	bindAddr.sin_family= AF_INET;
 	bindAddr.sin_port= htons(port);
 	bindAddr.sin_addr.s_addr= INADDR_ANY;
-	if (::bind(static_cast<SOCKET>(m_socket), reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr)) == SOCKET_ERROR)
+	if (::bind(toNative(m_socket), reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr)) != 0)
 	{
 		close();
 		return false;
@@ -184,8 +207,8 @@ int UdpSocket::receiveFrom(void* buffer, int capacity, std::string* outSourceIP)
 	{
 		sockaddr_in sourceAddr{};
 		SockLen sourceLength= sizeof(sourceAddr);
-		int received= ::recvfrom(static_cast<SOCKET>(m_socket), static_cast<char*>(buffer), capacity, 0,
-								 reinterpret_cast<sockaddr*>(&sourceAddr), &sourceLength);
+		int received= (int)::recvfrom(toNative(m_socket), static_cast<char*>(buffer), capacity, 0,
+									  reinterpret_cast<sockaddr*>(&sourceAddr), &sourceLength);
 
 #if defined(_WIN32)
 		if (received < 0)

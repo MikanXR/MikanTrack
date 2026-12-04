@@ -357,9 +357,9 @@ void ImuOrientationFilter::applyCorrection(const glm::vec3& residual, const Mat3
 
 	// Non-finite state means the covariance has gone singular or a residual
 	// was garbage; there is nothing to salvage, so start over from gravity
-	if (!isfinite(m_orientation.w) || !isfinite(m_orientation.x) || !isfinite(m_orientation.y) ||
-		!isfinite(m_orientation.z) || !isfinite(m_gyroBias.x) || !isfinite(m_gyroBias.y) ||
-		!isfinite(m_gyroBias.z))
+	if (!std::isfinite(m_orientation.w) || !std::isfinite(m_orientation.x) || !std::isfinite(m_orientation.y) ||
+		!std::isfinite(m_orientation.z) || !std::isfinite(m_gyroBias.x) || !std::isfinite(m_gyroBias.y) ||
+		!std::isfinite(m_gyroBias.z))
 	{
 		reset();
 	}

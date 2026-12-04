@@ -129,6 +129,8 @@ static int runVideoPrivacyTest(const TestArgs&)
 			const char* name= matchStreamingProcessName(exeName);
 			return name != nullptr && std::string(name) == expected;
 		};
+		// Each platform's own process names
+#if defined(_WIN32)
 		check(matches("obs64.exe", "OBS Studio") && matches("obs32.exe", "OBS Studio") &&
 				  matches("obs.exe", "OBS Studio"),
 			  "(e) the OBS executables are OBS Studio");
@@ -141,6 +143,14 @@ static int runVideoPrivacyTest(const TestArgs&)
 				  matchStreamingProcessName("obs64.exe.bak") == nullptr &&
 				  matchStreamingProcessName("MikanTrack.exe") == nullptr && matchStreamingProcessName("") == nullptr,
 			  "(e) a name that only resembles one is no streaming program");
+#else
+		check(matches("obs", "OBS Studio"), "(e) the OBS process is OBS Studio");
+		check(matches("OBS", "OBS Studio"), "(e) letter case is ignored");
+		check(matchStreamingProcessName("obs64.exe") == nullptr && matchStreamingProcessName("jobs") == nullptr &&
+				  matchStreamingProcessName("obs-bak") == nullptr && matchStreamingProcessName("MikanTrack") == nullptr &&
+				  matchStreamingProcessName("") == nullptr,
+			  "(e) a name that only resembles one, or another platform's name, is no streaming program");
+#endif
 
 		// The process list reads without failing, whatever is running
 		StreamingSoftwareWatch watch;

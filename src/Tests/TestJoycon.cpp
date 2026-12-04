@@ -1,5 +1,11 @@
 #include "TestCommon.h"
 
+// The Joy-Con backend reads the Windows HID API. On another platform the test
+// reports itself unavailable and skips.
+#if defined(_WIN32)
+#include "JoyconDevice.h"
+#include "JoyconDeviceManager.h"
+
 static int runJoyconTest(const TestArgs& args)
 {
 	int result= 0;
@@ -126,5 +132,12 @@ static int runJoyconTest(const TestArgs& args)
 
 	return result;
 }
+#else
+static int runJoyconTest(const TestArgs&)
+{
+	MIKAN_LOG_WARNING("test-joycon") << "The Joy-Con backend is not available on this platform; SKIPPING";
+	return 0;
+}
+#endif
 
 MIKAN_REGISTER_TEST("--test-joycon", "Joy-Con sample decode + live HID streaming", eTestCategory::Hardware, runJoyconTest);

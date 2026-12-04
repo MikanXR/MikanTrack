@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude Code when working in this repository. MikanTrack is a standalone Windows tool for GPU hand and upper-body tracking from one or more webcams, streaming the tracked hands, arms, and head over OSC as the VMC protocol to client applications (game engines, avatar tools). Tracking runs MediaPipe-derived and RTMPose models through ONNX Runtime with the DirectML execution provider; the MediaPipe framework itself is not used, and the graph logic is reimplemented in C++.
+Guidance for Claude Code when working in this repository. MikanTrack is a standalone tool for Windows and Linux for GPU hand and upper-body tracking from one or more webcams, streaming the tracked hands, arms, and head over OSC as the VMC protocol to client applications (game engines, avatar tools). Tracking runs MediaPipe-derived and RTMPose models through ONNX Runtime with the DirectML execution provider on Windows and the CPU provider on Linux; the MediaPipe framework itself is not used, and the graph logic is reimplemented in C++.
 
 Two things about the name, since both have caused confusion:
 
@@ -20,7 +20,7 @@ Read these for context, and keep them current as part of doing work:
 - **[plan.md](./docs/plan.md)**: the living plan (Now / Next / Later / Open questions). After completing meaningful work, update it to reflect the current state.
 
 [docs/reference/](./docs/reference/)
-- **[build.md](./docs/reference/build.md)**: toolchain, `InitialSetup_x64.bat`, the single-target CMake setup, dependency and model tables, post-build copies. Keep it current as dependencies or build conventions change.
+- **[build.md](./docs/reference/build.md)**: toolchain, `InitialSetup_x64.bat` and `InitialSetup.sh`, the single-target CMake setup, dependency and model tables, post-build copies. Keep it current as dependencies or build conventions change.
 - **[commands.md](./docs/reference/commands.md)**: cheat sheet of setup, build, self-test, and replay-tool commands. Add new tooling commands here as they arrive.
 - **[architecture.md](./docs/reference/architecture.md)**: the module map, the frame anatomy of one vision-thread iteration, the threading model, and the config system. Keep it current as modules are added or the frame loop changes.
 - **[conventions.md](./docs/reference/conventions.md)**: the coordinate spaces, palm/forearm/head frames, angle sign conventions, and units, with their named conversion points. Governs spatial semantics. Update the named conversion points if they move.

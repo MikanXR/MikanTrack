@@ -12,6 +12,14 @@ InitialSetup_x64.bat
 
 Populates git submodules, wipes and re-downloads `deps/` (roughly 1.3 GB), and downloads the ONNX models into `models/`. See [build.md](./build.md) for exactly what it fetches.
 
+On Linux:
+
+```
+./InitialSetup.sh --apt
+```
+
+Installs the distro packages with `sudo`, builds OpenCV into `deps/opencv`, fetches ONNX Runtime into `deps/onnxruntime`, and downloads the same models and files. It skips whatever is already present and never deletes `deps/` unless `--clean` is passed. Without `--apt` it leaves the packages alone.
+
 ---
 
 ## Generate project files
@@ -29,6 +37,15 @@ To build against a local MikanCommon checkout in place of the pinned commit, set
 cmake -UFETCHCONTENT_SOURCE_DIR_MIKANCOMMON build
 ```
 
+On Linux:
+
+```
+tools/GenerateProjectFiles_Linux.sh
+MIKAN_COMMON_DIR=<path> tools/GenerateProjectFiles_Linux.sh
+```
+
+Configures `build/` with Ninja as RelWithDebInfo with Tracy on. Extra arguments go to cmake (`-DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF` for a release tree), and `MIKAN_BUILD_TREE` names another tree under the repo.
+
 ---
 
 ## Build
@@ -38,6 +55,12 @@ cmake --build build --target MikanTrack --config Release --parallel
 ```
 
 Or open `build\MikanTrack.sln` in Visual Studio 2022 and build there. There is only the one target, `MikanTrack`.
+
+On Linux the tree is single-config and the binary lands in `build/bin`:
+
+```
+cmake --build build --parallel
+```
 
 The build the generation scripts configure carries the Tracy profiler client. To profile, start the viewer and run the app:
 
@@ -131,8 +154,8 @@ Prints every registered command grouped by category (self-tests, hardware requir
 ### Hardware (need a camera or controller physically connected to mean anything)
 
 - `--audio-probe [seconds] [--device name] [--gate dbfs] [--gain db]`: live microphone mouth stage: devices, level, gate, the backend's info line, frames per second with their dominant visemes, and the calibration wizard's capture tap
-- `--test-imuaxes`: live Joy-Con axis convention measurement
-- `--test-joycon`: Joy-Con sample decode + live HID streaming
+- `--test-imuaxes`: live Joy-Con axis convention measurement (Windows, skips elsewhere)
+- `--test-joycon`: Joy-Con sample decode + live HID streaming (Windows, skips elsewhere)
 - `--test-posemodel`: body pose ONNX models load + match the reference decode
 - `--test-vrm-samples`: the shipped VRoid sample avatars load with full humanoid maps (needs `models/avatars/`)
 

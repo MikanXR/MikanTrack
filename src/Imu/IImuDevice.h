@@ -70,3 +70,7 @@ public:
 	// when the last reference goes.
 	virtual std::shared_ptr<IImuDevice> getDeviceByIndex(size_t index)= 0;
 };
+
+// The platform's IMU backend: the Joy-Con manager on Windows, and on a
+// platform with no backend a manager that never finds a device
+std::unique_ptr<IImuDeviceManager> createImuDeviceManager();

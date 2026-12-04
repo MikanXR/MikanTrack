@@ -1,5 +1,10 @@
 #include "TestCommon.h"
 
+// The Joy-Con backend reads the Windows HID API. On another platform the test
+// reports itself unavailable and skips.
+#if defined(_WIN32)
+#include "JoyconDeviceManager.h"
+
 static int runImuAxesTest(const TestArgs& args)
 {
 	// Are the gyro axes consistent with the accelerometer axes?
@@ -267,5 +272,12 @@ static int runImuAxesTest(const TestArgs& args)
 	manager.shutdown();
 	return result;
 }
+#else
+static int runImuAxesTest(const TestArgs&)
+{
+	MIKAN_LOG_WARNING("test-imuaxes") << "The Joy-Con backend is not available on this platform; SKIPPING";
+	return 0;
+}
+#endif
 
 MIKAN_REGISTER_TEST("--test-imuaxes", "Live Joy-Con axis convention measurement", eTestCategory::Hardware, runImuAxesTest);

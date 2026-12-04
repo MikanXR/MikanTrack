@@ -20,7 +20,9 @@ The mounting capture itself is not a single held pose. `MountingWizard` (`src/UI
 
 `IImuDevice` (`src/Imu/IImuDevice.h`) is one streaming tracker: identity (`getDevicePath`, `getFriendlyName`, `getSide`/`setSide`), open/close/streaming state, `fetchSamples` to drain buffered samples in chronological order, and diagnostics (`getMillisecondsSinceLastSample`, `getSampleRateHz`, `getBatteryLevel`).
 
-`IImuDeviceManager` enumerates and owns the devices for one backend: `startup`, `shutdown`, `refreshConnectedDevices`, and indexed access via `getDeviceByIndex`, which returns a `shared_ptr<IImuDevice>`. The header states plainly that discovery blocks: HID/Bluetooth enumeration and the device-open handshake take hundreds of milliseconds on Windows, so refreshing must never run on a thread with a frame deadline. Any future backend (the header names hidraw/BlueZ and IOKit as examples, and a SlimeVR-style tracker as a future device kind) inherits that contract through the same interface. Joy-Con is the only backend implemented today.
+`IImuDeviceManager` enumerates and owns the devices for one backend: `startup`, `shutdown`, `refreshConnectedDevices`, and indexed access via `getDeviceByIndex`, which returns a `shared_ptr<IImuDevice>`. The header states plainly that discovery blocks: HID/Bluetooth enumeration and the device-open handshake take hundreds of milliseconds on Windows, so refreshing must never run on a thread with a frame deadline. Any future backend (the header names hidraw/BlueZ and IOKit as examples, and a SlimeVR-style tracker as a future device kind) inherits that contract through the same interface. Joy-Con is the only backend implemented today, and Windows only.
+
+`createImuDeviceManager` (declared in `IImuDevice.h`, implemented in `src/Imu/ImuDeviceManagerFactory.cpp`) is the one place `ImuService` gets its manager from. On Windows it returns the `JoyconDeviceManager`. On Linux, whose build leaves `src/Imu/Joycon` out, it returns a manager that starts, refreshes and shuts down at once and finds no device, so the IMU stage runs with nothing to track.
 
 ## Joy-Con backend
 
@@ -74,6 +76,6 @@ Test flags registered in `src/Tests`:
 
 - `--test-imufilter`: "IMU orientation EKF, observability, gating" (SelfTest category)
 - `--test-imudiscovery`: "IMU device discovery never blocks the caller" (SelfTest category)
-- `--test-joycon`: "Joy-Con sample decode + live HID streaming" (Hardware category)
-- `--test-imuaxes`: "Live Joy-Con axis convention measurement" (Hardware category)
+- `--test-joycon`: "Joy-Con sample decode + live HID streaming" (Hardware category, skips on Linux)
+- `--test-imuaxes`: "Live Joy-Con axis convention measurement" (Hardware category, skips on Linux)
 - `--test-imupair`: "Solves the transform between two rigidly coupled IMUs from a dump" (Tool category)
