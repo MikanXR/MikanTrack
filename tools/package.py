@@ -6,15 +6,15 @@
 
 On Windows it writes dist/MikanTrack_<version>_Win64.zip. On Linux it writes
 dist/MikanTrack_<version>_Linux64.tar.gz, and with --cuda also
-dist/MikanTrack_<version>_Linux64_cuda.tar.gz, which unpacks over the same
+dist/MikanTrack_<version>_Linux64_cuda.tar.gz, which unpacks into the same
 folder. <version> is the VERSION of the project() call in CMakeLists.txt. The
 platform is the one the script runs on unless --platform names it.
 
 The Windows zip is flat: MikanTrack.exe and everything it needs at run time sit
 at the zip root, so the extracted folder runs as it is, with that folder as the
-working directory. The Linux tarball holds one folder, MikanTrack_<version>_Linux64,
-laid out the same way, with a launcher script beside the binary that makes the
-folder the working directory.
+working directory. The Linux tarball is flat the same way, with a launcher script
+beside the binary that makes the folder it was unpacked into the working directory.
+It is unpacked into a folder of its own, as tar makes none.
 
 The contents are an allowlist, not a copy of the build folder. A working build
 folder also holds logs, imgui.ini, generated calibration images, and models
@@ -475,9 +475,10 @@ def copy_licenses(stage, sources, group_of):
                 copy_into(stage, path, Path("licenses") / group / path.name)
 
 
-def write_tarball(stage, folder_name, tar_path):
-    """Writes the stage under one top folder, owned by root, with the folders and the
-    executables readable and runnable by all and the other files readable by all."""
+def write_tarball(stage, tar_path):
+    """Writes what the stage holds at the root of the archive, owned by root, with the
+    folders and the executables readable and runnable by all and the other files readable
+    by all."""
 
     def normalize(info):
         info.uid = info.gid = 0
@@ -488,14 +489,15 @@ def write_tarball(stage, folder_name, tar_path):
     if tar_path.exists():
         tar_path.unlink()
     with tarfile.open(tar_path, "w:gz", compresslevel=9) as archive:
-        archive.add(stage, arcname=folder_name, filter=normalize)
+        for entry in sorted(stage.iterdir()):
+            archive.add(entry, arcname=entry.name, filter=normalize)
 
 
-def check_tarball(tar_path, folder_name, executables):
+def check_tarball(tar_path, executables):
     with tarfile.open(tar_path) as archive:
         members = {member.name: member for member in archive.getmembers()}
     for executable in executables:
-        member = members.get(f"{folder_name}/{executable}")
+        member = members.get(executable)
         if member is None or not member.isfile():
             fail(f"{executable} is not at the root of {tar_path.name}")
         if member.mode & 0o111 != 0o111:
@@ -528,9 +530,9 @@ def package_linux(args, version, build_dir, out_dir):
     print(f"bundled {len(libraries)} libraries: {', '.join(sorted(libraries))}")
 
     tar_path = out_dir / f"{name}.tar.gz"
-    write_tarball(stage, name, tar_path)
+    write_tarball(stage, tar_path)
     shutil.rmtree(stage)
-    file_count = check_tarball(tar_path, name, [LINUX_BINARY, LINUX_LAUNCHER.name])
+    file_count = check_tarball(tar_path, [LINUX_BINARY, LINUX_LAUNCHER.name])
     print(f"wrote {tar_path} ({file_count} files, {tar_path.stat().st_size / (1024 * 1024):.1f} MB)")
 
     if args.cuda:
@@ -556,9 +558,9 @@ def package_linux(args, version, build_dir, out_dir):
         print(f"cuda: {len(cuda_libraries)} libraries: {', '.join(sorted(cuda_libraries))}")
 
         cuda_path = out_dir / f"{name}_cuda.tar.gz"
-        write_tarball(cuda_stage, name, cuda_path)
+        write_tarball(cuda_stage, cuda_path)
         shutil.rmtree(cuda_stage)
-        file_count = check_tarball(cuda_path, name, [])
+        file_count = check_tarball(cuda_path, [])
         print(f"wrote {cuda_path} ({file_count} files, "
               f"{cuda_path.stat().st_size / (1024 * 1024):.1f} MB)")
 
