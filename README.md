@@ -212,22 +212,24 @@ On Windows, unpack `MikanTrack_<version>_Win64.zip` anywhere and run
 `MikanTrack.exe` from the unpacked folder.
 
 On Linux the release needs glibc 2.39 or newer (Ubuntu 24.04 or a distro on its
-base, or a newer one). Unpack `MikanTrack_<version>_Linux64.tar.gz` and start the
-app through the launcher in the folder it makes, which runs the app with that
-folder as its working directory, where it finds its models:
+base, or a newer one). The tarball holds its files at its root, so unpack
+`MikanTrack_<version>_Linux64.tar.gz` into a folder of its own and start the app
+through the launcher there, which runs the app with that folder as its working
+directory, where it finds its models:
 
 ```bash
-tar -xzf MikanTrack_<version>_Linux64.tar.gz
-MikanTrack_<version>_Linux64/mikantrack.sh
+mkdir MikanTrack
+tar -xzf MikanTrack_<version>_Linux64.tar.gz -C MikanTrack
+MikanTrack/mikantrack.sh
 ```
 
 With that file alone inference runs on the CPU. For an NVIDIA GPU with a driver
 that supports CUDA 12, also unpack `MikanTrack_<version>_Linux64_cuda.tar.gz`
-(about 1.4 GB) in the same place. It adds the CUDA libraries to the same folder,
-and the app uses them on its next start:
+(about 1.4 GB) into the same folder. It adds the CUDA libraries beside the app,
+which uses them on its next start:
 
 ```bash
-tar -xzf MikanTrack_<version>_Linux64_cuda.tar.gz
+tar -xzf MikanTrack_<version>_Linux64_cuda.tar.gz -C MikanTrack
 ```
 
 The app runs on X11, or under XWayland in a Wayland session. To use Joy-Cons as
@@ -251,7 +253,7 @@ Linux (Ubuntu 24.04 or a distro on its base), GCC 13, CMake >= 3.22, Ninja.
 ```bash
 git clone <this repo>
 cd MikanTrack
-./InitialSetup.sh --apt              # installs the distro packages, builds OpenCV into deps/, fetches ONNX Runtime + models/
+./InitialSetup.sh --apt              # installs the distro packages, builds SDL2 and OpenCV into deps/, fetches ONNX Runtime + models/
 ./InitialSetup.sh --cuda             # optional: ONNX Runtime's GPU package and the NVIDIA libraries, for inference on an NVIDIA GPU
 tools/GenerateProjectFiles_Linux.sh
 cmake --build build --parallel
