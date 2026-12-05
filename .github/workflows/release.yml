@@ -110,7 +110,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MikanXR/MikanBranding
-          ref: v1
+          ref: v2
           ssh-key: ${{ secrets.MIKAN_BRANDING_DEPLOY_KEY }}
           path: branding/official
           persist-credentials: false
@@ -257,7 +257,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MikanXR/MikanBranding
-          ref: v1
+          ref: v2
           ssh-key: ${{ secrets.MIKAN_BRANDING_DEPLOY_KEY }}
           path: branding/official
           persist-credentials: false
