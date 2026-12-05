@@ -90,16 +90,17 @@ LINUX_BASE_SYSTEM = {
     "librt.so.1",
     "libstdc++.so.6",
     "libgcc_s.so.1",
-    # zlib, which the package manager itself and Mesa's GL link
+    # zlib and zstd, which the package manager itself and Mesa's GL link
     "libz.so.1",
+    "libzstd.so.1",
     # GL through the vendor-neutral dispatch the driver plugs into
     "libGL.so.1",
     "libGLX.so.0",
     "libOpenGL.so.0",
     "libEGL.so.1",
     "libGLdispatch.so.0",
-    # The display, input and sound stack SDL2 links: X11, Wayland, the kernel's graphics
-    # buffers, and the sound servers
+    # The display, input and sound stack SDL2 loads at run time: X11, Wayland, the kernel's
+    # graphics buffers, and the sound servers
     "libX11.so.6",
     "libXext.so.6",
     "libXcursor.so.1",
@@ -122,10 +123,9 @@ LINUX_BASE_SYSTEM = {
 # each with where its license text comes from: the distro package that installed it, or
 # a license group below.
 LINUX_BUNDLED_LIBRARIES = {
-    "libSDL2-2.0.so.0": "package",
-    "libsamplerate.so.0": "package",
+    "libSDL2-2.0.so.0": "sdl2",
     "libGLEW.so.2.2": "package",
-    "libjpeg.so.8": "package",
+    "libjpeg.so.62": "package",
     "libpng16.so.16": "package",
     "libcrypto.so.3": "package",
     "libopencv_core.so.410": "opencv",
@@ -170,6 +170,7 @@ LINUX_CUDA_LIBRARIES = {
 LICENSE_GROUPS = {
     "onnxruntime": ["deps/onnxruntime/LICENSE", "deps/onnxruntime/ThirdPartyNotices.txt"],
     "opencv": ["deps/opencv/share/licenses/opencv4"],
+    "sdl2": ["deps/sdl2/share/licenses/SDL2"],
     "nvidia": ["deps/onnxruntime/nvidia-licenses"],
 }
 

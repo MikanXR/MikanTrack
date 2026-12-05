@@ -11,5 +11,10 @@ export DEBIAN_FRONTEND=noninteractive
 # The development packages InitialSetup.sh names for Ubuntu, under their Debian 13 names,
 # less what the SDK image already carries
 apt-get update
-apt-get install -y --no-install-recommends 	pkg-config 	libsdl2-dev libglew-dev libgl-dev libjpeg-dev libssl-dev
+apt-get install -y --no-install-recommends \
+	pkg-config \
+	libglew-dev libgl-dev libjpeg-dev libssl-dev \
+	libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev libxss-dev \
+	libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libegl-dev \
+	libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
 rm -rf /var/lib/apt/lists/*
