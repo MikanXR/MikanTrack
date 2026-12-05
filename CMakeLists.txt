@@ -81,11 +81,16 @@ if(WIN32)
     set(ONNXRUNTIME_DLL ${ONNXRUNTIME_DIR}/runtimes/win-x64/native/onnxruntime.dll)
     set(DIRECTML_DLL ${DEPS_DIR}/directml/bin/x64-win/DirectML.dll)
 else()
-    # SDL2, GLEW, OpenGL, libjpeg (the V4L2 backend's Motion-JPEG decoder) and
-    # OpenSSL's libcrypto (SHA-256) come from the system packages
-    find_package(SDL2 REQUIRED)
-    set(SDL2_INCLUDE_DIR ${SDL2_INCLUDE_DIRS})
+    # SDL2, built from source into deps/sdl2 by InitialSetup.sh. SDL2_DIR is set here and
+    # not searched for, so a build tree configured against another SDL2 moves to this one.
+    # The target carries the include folders.
+    set(SDL2_DIR ${DEPS_DIR}/sdl2/lib/cmake/SDL2)
+    find_package(SDL2 REQUIRED CONFIG NO_DEFAULT_PATH)
+    set(SDL2_INCLUDE_DIR "")
     set(SDL2_LIBRARIES SDL2::SDL2)
+
+    # GLEW, OpenGL, libjpeg (the V4L2 backend's Motion-JPEG decoder) and OpenSSL's
+    # libcrypto (SHA-256) come from the system packages
 
     find_package(GLEW REQUIRED)
     set(GLEW_INCLUDE_DIR "")

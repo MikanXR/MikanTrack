@@ -72,17 +72,21 @@ It runs `git submodule update --init --recursive` when the tree is a git checkou
 The `--apt` packages:
 
 - `build-essential`, `cmake`, `ninja-build`, `pkg-config`, `git`, `curl`, `unzip`
-- `libsdl2-dev`, `libglew-dev`, `libgl-dev`, `libjpeg-dev`, `libssl-dev`
+- `libglew-dev`, `libgl-dev`, `libjpeg-dev`, `libssl-dev`
+- the display, input and sound headers the SDL2 build compiles its backends against (X11 and its extensions, Wayland, `libxkbcommon`, `libdecor`, `libdrm`, `libgbm`, EGL, ALSA, PulseAudio, `libudev`, D-Bus)
 - `zenity`, which the file dialogs open
 
-On Linux, SDL2, GLEW, OpenGL, libjpeg (the V4L2 backend's Motion-JPEG decoder) and OpenSSL's libcrypto (SHA-256) come from those packages through `find_package`. `deps/` holds the two the distro does not cover:
+On Linux, GLEW, OpenGL, libjpeg (the V4L2 backend's Motion-JPEG decoder) and OpenSSL's libcrypto (SHA-256) come from those packages through `find_package`. `deps/` holds the rest:
 
 | Dependency | Version | Location | Source |
 |---|---|---|---|
+| SDL2 | 2.30.10, the Windows build's version, shared | `deps/sdl2` | GitHub release source tarball, built by the script |
 | OpenCV | 4.10.0, shared modules `core`, `imgproc`, `imgcodecs`, `calib3d`, `features2d`, `flann`, `objdetect` | `deps/opencv` | GitHub source tarball, built by the script |
 | ONNX Runtime | 1.20.1, CPU, or GPU with `--cuda` | `deps/onnxruntime` | NuGet package `microsoft.ml.onnxruntime`, or `microsoft.ml.onnxruntime.gpu.linux` with `--cuda`, its headers, `runtimes/linux-x64/native` and its license texts |
 | CUDA runtime, cuBLAS, cuFFT, cuRAND, NVRTC | 12.4, with `--cuda` only | `deps/onnxruntime/runtimes/linux-x64/native` | NVIDIA's redistributable archives, their versioned libraries, with each archive's license in `deps/onnxruntime/nvidia-licenses` |
 | cuDNN | 9.5.1 for CUDA 12, with `--cuda` only | `deps/onnxruntime/runtimes/linux-x64/native` | The same, from NVIDIA's cuDNN redistributable archive |
+
+SDL2 is built from source because a distro's `libSDL2` may be the sdl2-compat layer over SDL3, as Debian 13's is. That layer loads the SDL3 of the machine it runs on, and an SDL3 built for a newer distro does not load on an older one, so a release cannot bundle it. The source build loads the display and sound libraries at run time by name and links nothing past glibc. A backend whose headers are missing at build time is left out without an error, which is why the headers are in the package list. Its PipeWire backend is off, since 2.30.10 does not compile against the PipeWire headers of a current distro, and sound reaches PipeWire through the PulseAudio server it runs. `CMakeLists.txt` sets `SDL2_DIR` to `deps/sdl2` outright, so a build tree configured against another SDL2 moves to this one.
 
 OpenCV is built from source because the code needs 4.7 or later for objdetect's ArUco detector, and Ubuntu 24.04 packages 4.6. The build has PNG and JPEG on, since the app decodes PNG and writes images, and has FFmpeg, GStreamer, GTK, V4L, OpenCL, IPP, the tests, the apps, Java and Python off, so it links no library the machine happens to have beyond those two codecs. Its install writes the third-party license texts to `deps/opencv/share/licenses/opencv4` and leaves OpenCV's own out, so the script fetches that `LICENSE` there from the same tag, also into a tree built before it did, since the Linux release carries it. ONNX Runtime comes from the same NuGet feed the Windows script uses, in the same layout, with a `libonnxruntime.so.1` link beside the library under the soname the loader asks for.
 
@@ -243,7 +247,7 @@ A release is three files attached to the GitHub release of the tag `v<version>`:
 - `MikanTrack_<version>_Linux64.tar.gz`
 - `MikanTrack_<version>_Linux64_cuda.tar.gz`, optional, which unpacks over the Linux folder
 
-`<version>` is the `VERSION` of the `project()` call in `CMakeLists.txt`, the one place the version is defined. The zip is flat: `MikanTrack.exe` is at its root with everything it needs at run time, and the extracted folder runs as it is. The Linux tarball holds one folder, `MikanTrack_<version>_Linux64/`, laid out the same way: the `MikanTrack` binary at its root with everything it needs at run time, and the launcher `mikantrack.sh` beside it, which makes the folder the working directory and starts the binary with the arguments it was given.
+`<version>` is the `VERSION` of the `project()` call in `CMakeLists.txt`, the one place the version is defined. The zip is flat: `MikanTrack.exe` is at its root with everything it needs at run time, and the extracted folder runs as it is. The Linux tarball is flat the same way: the `MikanTrack` binary at its root with everything it needs at run time, and the launcher `mikantrack.sh` beside it, which makes the folder the working directory and starts the binary with the arguments it was given. A flat archive unpacks into whatever folder the consumer names, which is what MikanLauncher's package script expects.
 
 `tools/package.py` assembles the files from a built tree into `dist/`, for the platform it runs on. Its contents are an allowlist rather than a copy of the build folder:
 
@@ -257,28 +261,47 @@ Logs, `imgui.ini`, generated calibration images, the bench clips, and models onl
 
 ### The Linux tarballs
 
-The release is built on Ubuntu 24.04, so the binary needs glibc 2.39 or newer. `package.py` finds the libraries to bundle by walking the `NEEDED` entries of the binary's dynamic section, resolved through `ldd`, against two lists in the script:
+The release is built inside the steamrt4 SDK container, the build environment of Steam Linux Runtime 4.0 (see the container section below), so one tarball serves a Steam package and a machine outside Steam. The binary and every bundled library ask for glibc 2.38 at most, and the release promises 2.39, Ubuntu 24.04's. `package.py` finds the libraries to bundle by walking the `NEEDED` entries of the binary's dynamic section, resolved through `ldd`, against two lists in the script:
 
-- base system, which the host supplies and the walk stops at: glibc and the compiler runtimes, zlib, the GL dispatch libraries, and the display, input and sound libraries SDL2 links (X11, Wayland, `libdrm`, `libgbm`, `libxkbcommon`, `libdecor`, ALSA, PulseAudio)
-- bundled, which the walk follows in turn: the OpenCV modules and ONNX Runtime from `deps/`, and SDL2, `libsamplerate` (which SDL2 links), GLEW, libjpeg, libpng (which OpenCV's image codecs link) and libcrypto from the build machine
+- base system, which the host supplies and the walk stops at: glibc and the compiler runtimes, zlib and zstd, the GL dispatch libraries, and the display, input and sound libraries SDL2 loads at run time (X11, Wayland, `libdrm`, `libgbm`, `libxkbcommon`, `libdecor`, ALSA, PulseAudio)
+- bundled, which the walk follows in turn: SDL2, the OpenCV modules and ONNX Runtime from `deps/`, and GLEW, libjpeg, libpng (which OpenCV's image codecs link) and libcrypto from the container
+
+The Platform image holds some of the bundled libraries itself. They are bundled all the same, since a machine outside Steam may not have them under the names Debian gives them (`libjpeg.so.62`, where Ubuntu has `libjpeg.so.8`).
 
 A library on neither list fails the packaging with its name, and so does a bundled one the binary no longer links. Each bundled library is copied under the name the loader asks for, as a regular file.
 
-Every copied file that carries a run path gets `$ORIGIN` in its place, through CMake's `file(RPATH_SET)` run by `cmake -P`, which needs no `patchelf`. That rewrites the binary and the OpenCV modules. ONNX Runtime and the NVIDIA libraries carry `$ORIGIN` already. A run path cannot be added to a file that has none, and the distro libraries, the CUDA runtime, NVRTC and the CUDA provider carry none. Those that link only base system need none. SDL2, which links the bundled `libsamplerate`, and the CUDA provider, which links the NVIDIA libraries, find them through the binary's run path, a `DT_RPATH` the loader applies to every library without a run path of its own. The script fails when the binary's run path is a `DT_RUNPATH`.
+Every copied file that carries a run path gets `$ORIGIN` in its place, through CMake's `file(RPATH_SET)` run by `cmake -P`, which needs no `patchelf`. That rewrites the binary and the OpenCV modules. ONNX Runtime and the NVIDIA libraries carry `$ORIGIN` already. A run path cannot be added to a file that has none, and the distro libraries, the CUDA runtime, NVRTC and the CUDA provider carry none. Those that link only base system need none, SDL2 among them. The CUDA provider, which links the NVIDIA libraries, finds them through the binary's run path, a `DT_RPATH` the loader applies to every library without a run path of its own. The script fails when the binary's run path is a `DT_RUNPATH`.
 
-The license texts land under `licenses/`: the `copyright` file of the distro package each system library came from (found with `dpkg -S`), and `licenses/opencv`, `licenses/onnxruntime` and `licenses/nvidia` from `deps/`.
+The license texts land under `licenses/`: the `copyright` file of the distro package each system library came from (found with `dpkg -S`), and `licenses/sdl2`, `licenses/opencv`, `licenses/onnxruntime` and `licenses/nvidia` from `deps/`.
 
-`--cuda` also writes the cuda tarball, which holds the ONNX Runtime provider libraries, the NVIDIA libraries the CUDA provider links, and the NVRTC builtins library NVRTC loads, with their license texts, in the same top folder. The release tree is set up with `InitialSetup.sh --cuda`, so the base tarball carries the GPU package's `libonnxruntime` without its provider libraries. Without the cuda tarball every session logs that the CUDA provider is unavailable and runs on the CPU provider. The `libcufftw` and `libnvblas` libraries the setup script also fetches are left out, since the provider links neither. The cuda tarball is about 1.4 GB, under GitHub's 2 GiB limit for a release asset.
+`--cuda` also writes the cuda tarball, which holds the ONNX Runtime provider libraries, the NVIDIA libraries the CUDA provider links, and the NVRTC builtins library NVRTC loads, with their license texts, at its root as well, so it unpacks over the base folder. The release tree is set up with `InitialSetup.sh --cuda`, so the base tarball carries the GPU package's `libonnxruntime` without its provider libraries. Without the cuda tarball every session logs that the CUDA provider is unavailable and runs on the CPU provider. The `libcufftw` and `libnvblas` libraries the setup script also fetches are left out, since the provider links neither. The cuda tarball is about 1.4 GB, under GitHub's 2 GiB limit for a release asset. `package.py` rewrites no NVIDIA file, so each is the same bytes as in NVIDIA's archive, which MikanLauncher's package script relies on when it merges this tarball's NVIDIA libraries with MikanXR's into one folder.
+
+### The steamrt4 container
+
+The container tooling is the `MikanXR/MikanSteamRT` submodule at `tools/steamrt`, which MikanXR uses as well. `tools/steamrt/run.sh <command>` runs a command inside the SDK image with the checkout mounted at its own path, and builds the image on first use. `MIKAN_STEAMRT_IMAGE=platform` runs it inside the Platform image instead, which holds what a player's machine gives a Steam title and nothing else. What this repository adds is in `tools/steamrt-project/`:
+
+- `provision.sh`: the packages the build needs over the SDK image, the `--apt` list under its Debian 13 names
+- `config.sh`: the image name and the folders the container keeps for itself, `build`, `deps` and `dist`
+
+Those three folders are mounted from `build-steamrt/` over the checkout's own, so a container build and a build on the machine itself never share a build tree or a dependency built for another system. The container's tarballs are therefore in `build-steamrt/dist/`. `models/` is the checkout's own, since models are the same files everywhere. The runtime build is pinned in the submodule's `Dockerfile`, and a new one is a new commit of the submodule.
+
+Three scripts check an unpacked tarball, each run through `run.sh` in the Platform image:
+
+- `tools/steamrt/check_platform.sh <folder>`: every ELF file resolves every library it links from the folder or the runtime
+- `tools/linux/smoke_test.sh <folder> <--test-flag>...`: runs self-tests through the launcher from another working directory and prints their logs
+- `tools/linux/check_cuda_tree.sh <folder>`: with the cuda tarball unpacked too, every library the provider libraries and the NVIDIA libraries link that the folder holds resolves to the folder's copy
+
+The Platform image has neither `zenity` nor `kdialog`, so the file dialogs do not open inside the runtime.
 
 ### The release workflow
 
 `.github/workflows/release.yml` cuts the release on hosted runners, in three jobs:
 
 - `release-windows` on the build workflow's Windows runner image, which builds, packages the zip, runs `--test-vmc` and `--loc-test` from the extracted zip, and uploads it as the `MikanTrack-Release-Windows` workflow artifact
-- `release-linux` on `ubuntu-24.04`, which builds, packages both tarballs, checks them as below, and uploads them as the `MikanTrack-Release-Linux` workflow artifact
+- `release-linux` on `ubuntu-24.04`, which builds inside the steamrt4 container, packages both tarballs, checks them inside the Platform image as below, and uploads them as the `MikanTrack-Release-Linux` workflow artifact
 - `draft-release`, on a tag push only, which waits for both, downloads the artifacts, and creates the draft release with every file
 
-The Linux job extracts the base tarball outside the workspace and fails when `ldd` of the binary or of any bundled library shows a library not found or one resolved from the workspace. It runs `--test-vmc` and `--loc-test` through the launcher from another working directory. It then extracts the cuda tarball over the folder, checks that every library the provider libraries and the NVIDIA libraries link resolves to the folder's copy, and runs `--test-charuco`, which loads the hand models. The runner has no NVIDIA driver, so those sessions fall back to the CPU provider with the NVIDIA libraries present.
+The Linux job extracts the base tarball into `build-steamrt/dist/smoke` and, inside the Platform image, runs `check_platform.sh` over it and then `--test-vmc` and `--loc-test` through `smoke_test.sh`. It then extracts the cuda tarball over the folder, runs `check_cuda_tree.sh`, and runs `--test-charuco`, which loads the hand models. The runner has no NVIDIA driver, so those sessions fall back to the CPU provider with the NVIDIA libraries present.
 
 To release:
 
@@ -291,7 +314,7 @@ The Windows job reads the Oculus Lipsync SDK from the private repository `MikanX
 
 Both build jobs check out `MikanXR/MikanBranding` at the tag `v1` into `branding/official` with a read-only deploy key held in the `MIKAN_BRANDING_DEPLOY_KEY` Actions secret, so the configure picks up the official set. The step is skipped when the secret is absent, as in a fork, and that run builds with the generic set. A tag build under the `MikanXR` owner fails when the file its platform takes is missing after it: `branding/official/mikantrack/icon.ico` on Windows, `branding/official/mikantrack/icon.png` on Linux. New art is a new tag on that repository and a change of the pinned ref here.
 
-The Windows job caches `deps/` and `models/` under the hash of `InitialSetup_x64.bat`, the key the build workflow's Windows job uses. The Linux job runs `InitialSetup.sh --apt --cuda --skip-submodules` and caches `deps/` and `models/` under `deps-models-cuda-` and the hash of `InitialSetup.sh`, apart from the build workflow's Linux entry, since this one holds the GPU package and the NVIDIA libraries. A change to either script refetches its entry.
+The Windows job caches `deps/` and `models/` under the hash of `InitialSetup_x64.bat`, the key the build workflow's Windows job uses. The Linux job runs `InitialSetup.sh --cuda --skip-submodules` through `run.sh` and caches `build-steamrt/deps` and `models/` under `deps-models-steamrt4-` and the hash of `InitialSetup.sh`, the submodule's `Dockerfile` and `tools/steamrt-project/provision.sh`, apart from the build workflow's Linux entry, since this one is built in the container and holds the GPU package and the NVIDIA libraries. A change to any of those files refetches its entry.
 
 A release can also be cut by hand. On Windows, on a machine that has the SDK, from a tree configured without Tracy:
 
@@ -301,16 +324,18 @@ cmake --build build-release --target MikanTrack --config Release --parallel
 python tools/package.py --build-dir build-release/Release --require-ovrlipsync
 ```
 
-On Linux, from a tree set up with `InitialSetup.sh --cuda`:
+On Linux, on a machine with podman, through the container:
 
 ```
-MIKAN_BUILD_TREE=build-release tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
-cmake --build build-release --parallel
-python3 tools/package.py --build-dir build-release/bin --cuda
+git submodule update --init tools/steamrt
+tools/steamrt/run.sh ./InitialSetup.sh --cuda --skip-submodules
+tools/steamrt/run.sh tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
+tools/steamrt/run.sh cmake --build build --parallel
+tools/steamrt/run.sh python3 tools/package.py --build-dir build/bin --out dist --cuda
 ```
 
-Then attach every file to one draft:
+The tarballs land in `build-steamrt/dist/`. Then attach every file to one draft:
 
 ```
-gh release create v<version> dist/MikanTrack_<version>_Win64.zip dist/MikanTrack_<version>_Linux64.tar.gz dist/MikanTrack_<version>_Linux64_cuda.tar.gz --draft --generate-notes
+gh release create v<version> dist/MikanTrack_<version>_Win64.zip build-steamrt/dist/MikanTrack_<version>_Linux64.tar.gz build-steamrt/dist/MikanTrack_<version>_Linux64_cuda.tar.gz --draft --generate-notes
 ```

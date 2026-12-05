@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude Code when working in this repository. MikanTrack is a standalone tool for Windows and Linux for GPU hand and upper-body tracking from one or more webcams, streaming the tracked hands, arms, and head over OSC as the VMC protocol to client applications (game engines, avatar tools). Tracking runs MediaPipe-derived and RTMPose models through ONNX Runtime with the DirectML execution provider on Windows and the CPU provider on Linux; the MediaPipe framework itself is not used, and the graph logic is reimplemented in C++.
+Guidance for Claude Code when working in this repository. MikanTrack is a standalone tool for Windows and Linux for GPU hand and upper-body tracking from one or more webcams, streaming the tracked hands, arms, and head over OSC as the VMC protocol to client applications (game engines, avatar tools). Tracking runs MediaPipe-derived and RTMPose models through ONNX Runtime with the DirectML execution provider on Windows and, on Linux, the CUDA provider on an NVIDIA GPU or the CPU provider without one; the MediaPipe framework itself is not used, and the graph logic is reimplemented in C++.
 
 Two things about the name, since both have caused confusion:
 

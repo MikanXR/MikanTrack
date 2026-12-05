@@ -18,7 +18,7 @@ On Linux:
 ./InitialSetup.sh --apt
 ```
 
-Installs the distro packages with `sudo`, builds OpenCV into `deps/opencv`, fetches ONNX Runtime into `deps/onnxruntime`, and downloads the same models and files. It skips whatever is already present and never deletes `deps/` unless `--clean` is passed. Without `--apt` it leaves the packages alone.
+Installs the distro packages with `sudo`, builds SDL2 into `deps/sdl2` and OpenCV into `deps/opencv`, fetches ONNX Runtime into `deps/onnxruntime`, and downloads the same models and files. It skips whatever is already present and never deletes `deps/` unless `--clean` is passed. Without `--apt` it leaves the packages alone.
 
 For inference on an NVIDIA GPU:
 
@@ -97,15 +97,27 @@ gh workflow run release.yml
 
 The first writes `dist/MikanTrack_<version>_Win64.zip` from a built tree (`--allow-tracy` because the tree the generation scripts configure carries the profiler, which a real release does not). The second is the release workflow's dry run, which builds and checks the Windows zip and both Linux tarballs and publishes nothing. The release procedure is in [build.md](./build.md).
 
-On Linux, from a release tree configured without Tracy in a checkout set up with `InitialSetup.sh --cuda`:
+On Linux the release is built inside the steamrt4 container, which needs podman:
 
 ```
-MIKAN_BUILD_TREE=build-release tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
-cmake --build build-release --parallel
-python3 tools/package.py --build-dir build-release/bin --cuda
+git submodule update --init tools/steamrt
+tools/steamrt/run.sh ./InitialSetup.sh --cuda --skip-submodules
+tools/steamrt/run.sh tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
+tools/steamrt/run.sh cmake --build build --parallel
+tools/steamrt/run.sh python3 tools/package.py --build-dir build/bin --out dist --cuda
 ```
 
-Writes `dist/MikanTrack_<version>_Linux64.tar.gz` and, with `--cuda`, `dist/MikanTrack_<version>_Linux64_cuda.tar.gz`. `--resource-list <file>` names the `resources/` files to ship in a copy of the tree that is not a git checkout.
+Writes `build-steamrt/dist/MikanTrack_<version>_Linux64.tar.gz` and, with `--cuda`, `build-steamrt/dist/MikanTrack_<version>_Linux64_cuda.tar.gz`. The first `run.sh` builds the container image. The container's `build`, `deps` and `dist` are folders under `build-steamrt/`.
+
+To check the base tarball inside the runtime's Platform image:
+
+```
+mkdir build-steamrt/dist/smoke
+tar -xzf build-steamrt/dist/MikanTrack_*_Linux64.tar.gz -C build-steamrt/dist/smoke
+MIKAN_STEAMRT_IMAGE=platform tools/steamrt/run.sh tools/steamrt/check_platform.sh dist/smoke
+MIKAN_STEAMRT_IMAGE=platform tools/steamrt/run.sh tools/linux/smoke_test.sh dist/smoke --test-vmc --loc-test
+```
+ `--resource-list <file>` names the `resources/` files to ship in a copy of the tree that is not a git checkout.
 
 ---
 

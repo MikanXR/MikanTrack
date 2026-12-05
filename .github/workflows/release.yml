@@ -188,7 +188,10 @@ jobs:
           retention-days: 14
 
   release-linux:
-    # Built on the oldest supported base, so the binary asks for no newer glibc than 2.39
+    # Built inside the steamrt4 SDK container, the build environment of Steam Linux Runtime
+    # 4.0, through the same tools/steamrt/run.sh a workstation uses, so the binary links
+    # against the floor a Steam title runs on. The tarballs are checked inside the runtime's
+    # Platform image, which holds what a player's machine gives a title and nothing else.
     runs-on: ubuntu-24.04
 
     env:
@@ -202,9 +205,11 @@ jobs:
           submodules: false
 
       # Every submodule but tracy: a release build does not compile the profiler client.
+      # tools/steamrt is the container tooling.
       - name: Init required submodules
         run: |
           git submodule update --init --depth=1 \
+            tools/steamrt \
             thirdparty/imgui \
             thirdparty/implot \
             thirdparty/ImGuizmo \
@@ -226,21 +231,23 @@ jobs:
           fi
           echo "Tag $GITHUB_REF_NAME matches CMakeLists.txt"
 
-      # InitialSetup.sh is the one place the Linux dependency and model versions are
-      # pinned, so its hash is the cache key. This entry holds the GPU package of ONNX
-      # Runtime and the NVIDIA libraries, so its key is apart from the CPU entry the build
-      # workflow saves. The script skips whatever is already present, so it runs on a
-      # cache hit as well, where it only installs the packages.
+      # The container's deps/ is a folder under build-steamrt/ on the runner, and models/
+      # is the checkout's own. InitialSetup.sh is the one place the Linux dependency and
+      # model versions are pinned, and the container definition is what the dependencies
+      # are built in, so the two are the cache key. The script skips whatever is already
+      # present, so it runs on a cache hit as well.
       - name: Cache dependencies and models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            deps
+            build-steamrt/deps
             models
-          key: deps-models-cuda-${{ runner.os }}-${{ hashFiles('InitialSetup.sh') }}
+          key: deps-models-steamrt4-${{ hashFiles('InitialSetup.sh', 'tools/steamrt/Dockerfile', 'tools/steamrt-project/provision.sh') }}
 
-      - name: Install packages and fetch dependencies and models
-        run: ./InitialSetup.sh --apt --cuda --skip-submodules
+      # The first use of run.sh builds the container image, which holds the packages
+      # --apt would install on a workstation
+      - name: Fetch dependencies and models
+        run: tools/steamrt/run.sh ./InitialSetup.sh --cuda --skip-submodules
 
       # The MikanTrack icon and splash art are not part of this repository. A run
       # without the key, a fork's for one, builds with the generic set. CMake picks it up
@@ -265,104 +272,45 @@ jobs:
 
       # No profiler client in a release build
       - name: Configure
-        run: tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
+        run: tools/steamrt/run.sh tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
 
       - name: Build
-        run: cmake --build build --parallel
+        run: tools/steamrt/run.sh cmake --build build --parallel
 
       - name: Package
-        run: python3 tools/package.py --build-dir build/bin --out dist --cuda
+        run: tools/steamrt/run.sh python3 tools/package.py --build-dir build/bin --out dist --cuda
 
-      # Extract the base tarball outside the workspace, so nothing can resolve from the
-      # build tree, and check that the binary and every bundled library resolve every
-      # library they link from the folder or the host. Then run two self-tests through
-      # the launcher from another working directory. Neither needs a GPU or a window.
-      # They prove the launcher finds the folder and the resources arrived (the
+      # Extract the base tarball into a folder of its own and check it inside the Platform
+      # image: the binary and every bundled library resolve every library they link from
+      # the folder or the runtime, and none from the build tree. Then run two self-tests
+      # through the launcher from another working directory. Neither needs a GPU or a
+      # window. They prove the launcher finds the folder and the resources arrived (the
       # localization test reads them).
       - name: Smoke test the base tarball
+        env:
+          MIKAN_STEAMRT_IMAGE: platform
         run: |
-          smoke="$RUNNER_TEMP/smoke"
-          mkdir -p "$smoke"
-          tar -xzf dist/MikanTrack_*_Linux64.tar.gz -C "$smoke"
-          folder="$(echo "$smoke"/MikanTrack_*_Linux64)"
-          test -x "$folder/MikanTrack" || { echo "MikanTrack is not at the folder root"; exit 1; }
-          test -x "$folder/mikantrack.sh" || { echo "mikantrack.sh is not at the folder root"; exit 1; }
-          failed=0
-          for elf in "$folder/MikanTrack" "$folder"/lib*.so*; do
-            resolved="$(ldd "$elf")"
-            if grep -q "not found" <<< "$resolved"; then
-              echo "::error::$(basename "$elf") links a library that is not found:"
-              echo "$resolved"
-              failed=1
-            fi
-            if grep -qF "$GITHUB_WORKSPACE" <<< "$resolved"; then
-              echo "::error::$(basename "$elf") resolves a library from the workspace:"
-              echo "$resolved"
-              failed=1
-            fi
-          done
-          [ "$failed" -eq 0 ] || exit 1
-          echo "===== ldd MikanTrack ====="
-          ldd "$folder/MikanTrack"
-          cd "$RUNNER_TEMP"
-          for flag in --test-vmc --loc-test; do
-            set +e
-            "$folder/mikantrack.sh" "$flag"
-            code=$?
-            set -e
-            log="$folder/${flag#--}.log"
-            echo "===== ${flag#--}.log ====="
-            if [ -f "$log" ]; then cat "$log"; fi
-            if [ "$code" -ne 0 ]; then
-              echo "$flag failed with exit code $code"
-              exit 1
-            fi
-          done
+          rm -rf build-steamrt/dist/smoke
+          mkdir build-steamrt/dist/smoke
+          tar -xzf build-steamrt/dist/MikanTrack_*_Linux64.tar.gz -C build-steamrt/dist/smoke
+          tools/steamrt/run.sh tools/steamrt/check_platform.sh dist/smoke
+          tools/steamrt/run.sh tools/linux/smoke_test.sh dist/smoke --test-vmc --loc-test
 
-      # Extract the cuda tarball over the same folder. The CUDA provider library carries
+      # Extract the cuda tarball into the same folder. The CUDA provider library carries
       # no run path: in the app the binary's run path and the app's own loading of the
-      # NVIDIA libraries by path find them, which LD_LIBRARY_PATH stands in for here. Every library the provider libraries and the
-      # NVIDIA libraries link that the folder holds must resolve to the folder's copy.
-      # The runner has no NVIDIA driver, so no CUDA session can be made: a model load
-      # must fall back to the CPU provider cleanly with the NVIDIA libraries present, which
-      # --test-charuco shows, as it loads the hand models. On a machine with the driver
-      # the same load runs on CUDA.
+      # NVIDIA libraries by path find them, which check_cuda_tree.sh stands in for with
+      # LD_LIBRARY_PATH. The runner has no NVIDIA driver, so no CUDA session can be made:
+      # a model load must fall back to the CPU provider cleanly with the NVIDIA libraries
+      # present, which --test-charuco shows, as it loads the hand models. On a machine
+      # with the driver the same load runs on CUDA.
       - name: Smoke test the cuda tarball
+        env:
+          MIKAN_STEAMRT_IMAGE: platform
         run: |
-          smoke="$RUNNER_TEMP/smoke"
-          tar -xzf dist/MikanTrack_*_Linux64_cuda.tar.gz -C "$smoke"
-          folder="$(echo "$smoke"/MikanTrack_*_Linux64)"
-          test -f "$folder/libonnxruntime_providers_cuda.so" || { echo "the CUDA provider is not in the folder"; exit 1; }
-          failed=0
-          for elf in "$folder"/libonnxruntime_providers_*.so "$folder"/libcu*.so* "$folder"/libnvrtc*.so*; do
-            resolved="$(LD_LIBRARY_PATH="$folder" ldd "$elf")"
-            if grep -q "not found" <<< "$resolved"; then
-              echo "::error::$(basename "$elf") links a library that is not found:"
-              echo "$resolved"
-              failed=1
-            fi
-            while read -r name arrow path rest; do
-              if [ "$arrow" = "=>" ] && [ -e "$folder/$name" ] && [ "$path" != "$folder/$name" ]; then
-                echo "::error::$(basename "$elf") resolves $name to $path, not the folder's copy"
-                failed=1
-              fi
-            done <<< "$resolved"
-          done
-          [ "$failed" -eq 0 ] || exit 1
-          echo "===== ldd libonnxruntime_providers_cuda.so ====="
-          LD_LIBRARY_PATH="$folder" ldd "$folder/libonnxruntime_providers_cuda.so"
-          cd "$RUNNER_TEMP"
-          set +e
-          "$folder/mikantrack.sh" --test-charuco
-          code=$?
-          set -e
-          echo "===== test-charuco.log ====="
-          cat "$folder/test-charuco.log" || true
-          if [ "$code" -ne 0 ]; then
-            echo "--test-charuco failed with exit code $code"
-            exit 1
-          fi
-          grep -qE "falling back to CPU|EP: CUDA" "$folder/test-charuco.log" || { echo "--test-charuco did not try the CUDA provider"; exit 1; }
+          tar -xzf build-steamrt/dist/MikanTrack_*_Linux64_cuda.tar.gz -C build-steamrt/dist/smoke
+          tools/steamrt/run.sh tools/linux/check_cuda_tree.sh dist/smoke
+          tools/steamrt/run.sh tools/linux/smoke_test.sh dist/smoke --test-charuco
+          grep -qE "falling back to CPU|EP: CUDA" build-steamrt/dist/smoke/test-charuco.log || { echo "--test-charuco did not try the CUDA provider"; exit 1; }
 
       # The draft job takes the tarballs from here, and a dry run stops here. They are
       # compressed already, so the artifact stores them as they are.
@@ -371,8 +319,8 @@ jobs:
         with:
           name: MikanTrack-Release-Linux
           path: |
-            dist/MikanTrack_*_Linux64.tar.gz
-            dist/MikanTrack_*_Linux64_cuda.tar.gz
+            build-steamrt/dist/MikanTrack_*_Linux64.tar.gz
+            build-steamrt/dist/MikanTrack_*_Linux64_cuda.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 14

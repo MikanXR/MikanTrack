@@ -23,6 +23,7 @@ DEPS_DIR="${ROOT_DIR}/deps"
 MODELS_DIR="${ROOT_DIR}/models"
 JOBS="$(nproc)"
 
+SDL2_VERSION="2.30.10"
 OPENCV_VERSION="4.10.0"
 ONNXRUNTIME_VERSION="1.20.1"
 # The CUDA and cuDNN releases the ONNX Runtime GPU package above was built against: CUDA 12 and
@@ -38,11 +39,16 @@ CUDA_RUNTIME_ARCHIVES=(
 	"${CUDNN_REDIST_URL}/cudnn/linux-x86_64/cudnn-linux-x86_64-9.5.1.17_cuda12-archive.tar.xz"
 )
 
-# The packages the build links against or needs to run its tools. SDL2, GLEW, OpenGL,
-# libjpeg and libcrypto are taken from the system. zenity is what the file dialogs open.
+# The packages the build links against or needs to run its tools. GLEW, OpenGL, libjpeg
+# and libcrypto are taken from the system. The third group is the display, input and sound
+# headers the SDL2 build below compiles its backends against: a backend whose headers are
+# missing is left out of the library without an error. zenity is what the file dialogs open.
 APT_PACKAGES=(
 	build-essential cmake ninja-build pkg-config git curl unzip
-	libsdl2-dev libglew-dev libgl-dev libjpeg-dev libssl-dev
+	libglew-dev libgl-dev libjpeg-dev libssl-dev
+	libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev libxss-dev
+	libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libegl-dev
+	libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
 	zenity
 )
 
@@ -90,6 +96,30 @@ fi
 
 mkdir -p "${DEPS_DIR}"
 cd "${DEPS_DIR}"
+
+# SDL2, built from source at the version the Windows build takes prebuilt. A distro's
+# libSDL2 may be the sdl2-compat layer over SDL3, which a release cannot bundle: it loads
+# the SDL3 of the machine it runs on, and one built for a newer distro does not load on an
+# older one. This build loads the display and sound libraries at run time by name, so the
+# library itself links nothing past glibc. Its PipeWire backend is off, since this version
+# does not compile against the PipeWire headers of a current distro: sound reaches
+# PipeWire through the PulseAudio server it runs.
+if [[ ! -d sdl2 ]]; then
+	download "https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VERSION}/SDL2-${SDL2_VERSION}.tar.gz" sdl2.tar.gz
+	rm -rf sdl2-src sdl2-build
+	mkdir -p sdl2-src
+	tar -xzf sdl2.tar.gz -C sdl2-src --strip-components=1
+	rm sdl2.tar.gz
+	cmake -S sdl2-src -B sdl2-build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX="${DEPS_DIR}/sdl2" \
+		-DCMAKE_INSTALL_LIBDIR=lib \
+		-DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DSDL_PIPEWIRE=OFF
+	cmake --build sdl2-build --parallel "${JOBS}"
+	# A failed install is removed, so that a rerun does not take it for finished
+	cmake --install sdl2-build || { rm -rf "${DEPS_DIR}/sdl2"; exit 1; }
+	rm -rf sdl2-src sdl2-build
+fi
 
 # OpenCV, built from source as shared libraries: the code needs 4.7 or later for objdetect's
 # ArUco detector, and Ubuntu 24.04 packages 4.6. BUILD_LIST names the modules the app
