@@ -83,14 +83,15 @@ On Linux, GLEW, OpenGL, libjpeg (the V4L2 backend's Motion-JPEG decoder) and Ope
 | SDL2 | 2.30.10, the Windows build's version, shared | `deps/sdl2` | GitHub release source tarball, built by the script |
 | OpenCV | 4.10.0, shared modules `core`, `imgproc`, `imgcodecs`, `calib3d`, `features2d`, `flann`, `objdetect` | `deps/opencv` | GitHub source tarball, built by the script |
 | ONNX Runtime | 1.20.1, CPU, or GPU with `--cuda` | `deps/onnxruntime` | NuGet package `microsoft.ml.onnxruntime`, or `microsoft.ml.onnxruntime.gpu.linux` with `--cuda`, its headers, `runtimes/linux-x64/native` and its license texts |
-| CUDA runtime, cuBLAS, cuFFT, cuRAND, NVRTC | 12.4, with `--cuda` only | `deps/onnxruntime/runtimes/linux-x64/native` | NVIDIA's redistributable archives, their versioned libraries, with each archive's license in `deps/onnxruntime/nvidia-licenses` |
+| CUDA runtime, cuBLAS, cuFFT, cuRAND, NVRTC | 12.4, with `--cuda` only | `deps/onnxruntime/runtimes/linux-x64/native` | NVIDIA's redistributable archives, their versioned libraries, with each archive's license in `deps/onnxruntime/nvidia-licenses`, fetched by MikanCommon's `fetch-nvidia.sh` from its `runtime.txt` list |
+| MikanCommon's fetch script and list | The commit `CMakeLists.txt` pins, with `--cuda` only | `deps/nvidia-runtime` | `nvidia/fetch-nvidia.sh` and `nvidia/runtime.txt` from MikanCommon's repository at that commit, with the commit in `COMMIT` |
 | cuDNN | 9.5.1 for CUDA 12, with `--cuda` only | `deps/onnxruntime/runtimes/linux-x64/native` | The same, from NVIDIA's cuDNN redistributable archive |
 
 SDL2 is built from source because a distro's `libSDL2` may be the sdl2-compat layer over SDL3, as Debian 13's is. That layer loads the SDL3 of the machine it runs on, and an SDL3 built for a newer distro does not load on an older one, so a release cannot bundle it. The source build loads the display and sound libraries at run time by name and links nothing past glibc. A backend whose headers are missing at build time is left out without an error, which is why the headers are in the package list. Its PipeWire backend is off, since 2.30.10 does not compile against the PipeWire headers of a current distro, and sound reaches PipeWire through the PulseAudio server it runs. `CMakeLists.txt` sets `SDL2_DIR` to `deps/sdl2` outright, so a build tree configured against another SDL2 moves to this one.
 
 OpenCV is built from source because the code needs 4.7 or later for objdetect's ArUco detector, and Ubuntu 24.04 packages 4.6. The build has PNG and JPEG on, since the app decodes PNG and writes images, and has FFmpeg, GStreamer, GTK, V4L, OpenCL, IPP, the tests, the apps, Java and Python off, so it links no library the machine happens to have beyond those two codecs. Its install writes the third-party license texts to `deps/opencv/share/licenses/opencv4` and leaves OpenCV's own out, so the script fetches that `LICENSE` there from the same tag, also into a tree built before it did, since the Linux release carries it. ONNX Runtime comes from the same NuGet feed the Windows script uses, in the same layout, with a `libonnxruntime.so.1` link beside the library under the soname the loader asks for.
 
-Without `--cuda` the script takes the CPU package, which is what CI builds against, and every ONNX session runs on the CPU provider. With it the script takes the GPU package, which is the CPU package plus the CUDA provider library, deletes its TensorRT provider library, which nothing uses, and places the NVIDIA libraries the CUDA provider loads beside it, about 2 GB of downloads and 2.6 GB on disk. A tree set up without `--cuda` has its `deps/onnxruntime` replaced by a rerun with it. A rerun without the flag keeps a GPU package as it is. The build links either package the same way, since both export the same API.
+Without `--cuda` the script takes the CPU package, which is what CI builds against, and every ONNX session runs on the CPU provider. With it the script takes the GPU package, which is the CPU package plus the CUDA provider library, deletes its TensorRT provider library, which nothing uses, and places the NVIDIA libraries the CUDA provider loads beside it, about 2 GB of downloads and 2.6 GB on disk. The versions of those libraries, and the sha256 each archive is checked against, are in MikanCommon's `nvidia/runtime.txt`, which the script reads at the MikanCommon commit `CMakeLists.txt` pins, so the libraries are the ones the compiled preload asks for. A list that changes with a new pin fetches them again. A tree set up without `--cuda` has its `deps/onnxruntime` replaced by a rerun with it. A rerun without the flag keeps a GPU package as it is. The build links either package the same way, since both export the same API.
 
 The CUDA provider needs an NVIDIA driver that supports CUDA 12. MikanCommon's `OnnxProviders` asks the driver for its version before it attaches the provider, and loads the NVIDIA libraries beside the ONNX Runtime library, since the provider library carries no run path of its own. A session that cannot attach it, with the CPU package, without the driver, or on another GPU, logs why and runs on the CPU provider.
 
@@ -241,11 +242,10 @@ Each job caches `deps/` and `models/` under the hash of its setup script, and th
 
 ## Release
 
-A release is three files attached to the GitHub release of the tag `v<version>`:
+A release is two files attached to the GitHub release of the tag `v<version>`:
 
 - `MikanTrack_<version>_Win64.zip`
 - `MikanTrack_<version>_Linux64.tar.gz`
-- `MikanTrack_<version>_Linux64_cuda.tar.gz`, optional, which unpacks over the Linux folder
 
 `<version>` is the `VERSION` of the `project()` call in `CMakeLists.txt`, the one place the version is defined. The zip is flat: `MikanTrack.exe` is at its root with everything it needs at run time, and the extracted folder runs as it is. The Linux tarball is flat the same way: the `MikanTrack` binary at its root with everything it needs at run time, and the launcher `mikantrack.sh` beside it, which makes the folder the working directory and starts the binary with the arguments it was given. A flat archive unpacks into whatever folder the consumer names, which is what MikanLauncher's package script expects.
 
@@ -270,11 +270,15 @@ The Platform image holds some of the bundled libraries itself. They are bundled 
 
 A library on neither list fails the packaging with its name, and so does a bundled one the binary no longer links. Each bundled library is copied under the name the loader asks for, as a regular file.
 
-Every copied file that carries a run path gets `$ORIGIN` in its place, through CMake's `file(RPATH_SET)` run by `cmake -P`, which needs no `patchelf`. That rewrites the binary and the OpenCV modules. ONNX Runtime and the NVIDIA libraries carry `$ORIGIN` already. A run path cannot be added to a file that has none, and the distro libraries, the CUDA runtime, NVRTC and the CUDA provider carry none. Those that link only base system need none, SDL2 among them. The CUDA provider, which links the NVIDIA libraries, finds them through the binary's run path, a `DT_RPATH` the loader applies to every library without a run path of its own. The script fails when the binary's run path is a `DT_RUNPATH`.
+Every copied file that carries a run path gets `$ORIGIN` in its place, through CMake's `file(RPATH_SET)` run by `cmake -P`, which needs no `patchelf`. That rewrites the binary and the OpenCV modules. ONNX Runtime carries `$ORIGIN` already. A run path cannot be added to a file that has none, and the distro libraries carry none. Those that link only base system need none, SDL2 among them. The CUDA provider, which a person fetches and which carries no run path, links the NVIDIA libraries and finds them through the binary's run path, a `DT_RPATH` the loader applies to every library without a run path of its own. The script fails when the binary's run path is a `DT_RUNPATH`.
 
 The license texts land under `licenses/`: the `copyright` file of the distro package each system library came from (found with `dpkg -S`), and `licenses/sdl2`, `licenses/opencv`, `licenses/onnxruntime` and `licenses/nvidia` from `deps/`.
 
-`--cuda` also writes the cuda tarball, which holds the ONNX Runtime provider libraries, the NVIDIA libraries the CUDA provider links, and the NVRTC builtins library NVRTC loads, with their license texts, at its root as well, so it unpacks over the base folder. The release tree is set up with `InitialSetup.sh --cuda`, so the base tarball carries the GPU package's `libonnxruntime` without its provider libraries. Without the cuda tarball every session logs that the CUDA provider is unavailable and runs on the CPU provider. The `libcufftw` and `libnvblas` libraries the setup script also fetches are left out, since the provider links neither. The cuda tarball is about 1.4 GB, under GitHub's 2 GiB limit for a release asset. `package.py` rewrites no NVIDIA file, so each is the same bytes as in NVIDIA's archive, which MikanLauncher's package script relies on when it merges this tarball's NVIDIA libraries with MikanXR's into one folder.
+The tarball holds no CUDA provider library and no NVIDIA library, and the script fails when one is staged. `--cuda` makes it the tarball a release ships, from a tree set up with `InitialSetup.sh --cuda`: it carries the GPU package's `libonnxruntime`, the small `libonnxruntime_providers_shared.so` the runtime loads a provider through, and two files at its root from `deps/nvidia-runtime`, `fetch-nvidia.sh` and `nvidia-runtime.txt`. The script fails when those two are not from the MikanCommon commit `CMakeLists.txt` pins.
+
+`fetch-nvidia.sh`, run from the unpacked folder with no arguments, downloads what the list names into that folder: ONNX Runtime's GPU package from nuget.org, of which it keeps the CUDA provider library, and NVIDIA's redistributable archives, of which it keeps the libraries the provider loads, with each archive's license text in `nvidia-licenses/`. It checks every archive against the sha256 in the list, changes no file, and leaves the folder as it was when a download or a check fails. It is about 1.9 GB of downloads and 2.5 GB on disk, and it needs `curl`, `tar`, `xz`, `unzip`, and `sha256sum`. Until it has run, every session logs that the CUDA provider is unavailable and runs on the CPU provider.
+
+In MikanLauncher's package the same list fills one `nvidia` folder beside the app folders, and each app folder holds a link to the provider library there, since ONNX Runtime opens a provider only from beside its own library. MikanCommon's preload finds the NVIDIA libraries in either place.
 
 ### The steamrt4 container
 
@@ -289,7 +293,7 @@ Three scripts check an unpacked tarball, each run through `run.sh` in the Platfo
 
 - `tools/steamrt/check_platform.sh <folder>`: every ELF file resolves every library it links from the folder or the runtime
 - `tools/linux/smoke_test.sh <folder> <--test-flag>...`: runs self-tests through the launcher from another working directory and prints their logs
-- `tools/linux/check_cuda_tree.sh <folder>`: with the cuda tarball unpacked too, every library the provider libraries and the NVIDIA libraries link that the folder holds resolves to the folder's copy
+- `tools/linux/check_cuda_tree.sh <folder>`: with the folder's `fetch-nvidia.sh` run, every library the provider libraries and the NVIDIA libraries link that the folder holds resolves to the folder's copy, and the CUDA provider links no CUDA or cuDNN library the fetch did not bring
 
 The Platform image has neither `zenity` nor `kdialog`, so the file dialogs do not open inside the runtime.
 
@@ -301,7 +305,7 @@ The Platform image has neither `zenity` nor `kdialog`, so the file dialogs do no
 - `release-linux` on `ubuntu-24.04`, which builds inside the steamrt4 container, packages both tarballs, checks them inside the Platform image as below, and uploads them as the `MikanTrack-Release-Linux` workflow artifact
 - `draft-release`, on a tag push only, which waits for both, downloads the artifacts, and creates the draft release with every file
 
-The Linux job extracts the base tarball into `build-steamrt/dist/smoke` and, inside the Platform image, runs `check_platform.sh` over it and then `--test-vmc` and `--loc-test` through `smoke_test.sh`. It then extracts the cuda tarball over the folder, runs `check_cuda_tree.sh`, and runs `--test-charuco`, which loads the hand models. The runner has no NVIDIA driver, so those sessions fall back to the CPU provider with the NVIDIA libraries present.
+The Linux job extracts the base tarball into `build-steamrt/dist/smoke` and, inside the Platform image, runs `check_platform.sh` over it and then `--test-vmc` and `--loc-test` through `smoke_test.sh`. It then runs the folder's own `fetch-nvidia.sh` on the runner, runs `check_cuda_tree.sh`, and runs `--test-charuco`, which loads the hand models. The runner has no NVIDIA driver, so those sessions fall back to the CPU provider with the NVIDIA libraries present.
 
 To release:
 
@@ -334,8 +338,8 @@ tools/steamrt/run.sh cmake --build build --parallel
 tools/steamrt/run.sh python3 tools/package.py --build-dir build/bin --out dist --cuda
 ```
 
-The tarballs land in `build-steamrt/dist/`. Then attach every file to one draft:
+The tarball lands in `build-steamrt/dist/`. Then attach every file to one draft:
 
 ```
-gh release create v<version> dist/MikanTrack_<version>_Win64.zip build-steamrt/dist/MikanTrack_<version>_Linux64.tar.gz build-steamrt/dist/MikanTrack_<version>_Linux64_cuda.tar.gz --draft --generate-notes
+gh release create v<version> dist/MikanTrack_<version>_Win64.zip build-steamrt/dist/MikanTrack_<version>_Linux64.tar.gz --draft --generate-notes
 ```

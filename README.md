@@ -223,13 +223,15 @@ tar -xzf MikanTrack_<version>_Linux64.tar.gz -C MikanTrack
 MikanTrack/mikantrack.sh
 ```
 
-With that file alone inference runs on the CPU. For an NVIDIA GPU with a driver
-that supports CUDA 12, also unpack `MikanTrack_<version>_Linux64_cuda.tar.gz`
-(about 1.4 GB) into the same folder. It adds the CUDA libraries beside the app,
-which uses them on its next start:
+As unpacked, inference runs on the CPU. For an NVIDIA GPU with a driver that
+supports CUDA 12, run the script the folder holds. It downloads ONNX Runtime's
+CUDA provider from nuget.org and the CUDA and cuDNN libraries from NVIDIA's own
+site (about 1.9 GB, under NVIDIA's license, which it leaves in
+`nvidia-licenses/`), checks each download, and puts the libraries beside the
+app, which uses them on its next start:
 
 ```bash
-tar -xzf MikanTrack_<version>_Linux64_cuda.tar.gz -C MikanTrack
+MikanTrack/fetch-nvidia.sh
 ```
 
 The app runs on X11, or under XWayland in a Wayland session. To use Joy-Cons as

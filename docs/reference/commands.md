@@ -107,7 +107,7 @@ tools/steamrt/run.sh cmake --build build --parallel
 tools/steamrt/run.sh python3 tools/package.py --build-dir build/bin --out dist --cuda
 ```
 
-Writes `build-steamrt/dist/MikanTrack_<version>_Linux64.tar.gz` and, with `--cuda`, `build-steamrt/dist/MikanTrack_<version>_Linux64_cuda.tar.gz`. The first `run.sh` builds the container image. The container's `build`, `deps` and `dist` are folders under `build-steamrt/`.
+Writes `build-steamrt/dist/MikanTrack_<version>_Linux64.tar.gz`. With `--cuda` it is the release's tarball, which also holds `fetch-nvidia.sh` and `nvidia-runtime.txt`. The first `run.sh` builds the container image. The container's `build`, `deps` and `dist` are folders under `build-steamrt/`.
 
 To check the base tarball inside the runtime's Platform image:
 
