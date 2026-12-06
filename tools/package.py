@@ -5,10 +5,13 @@
     python tools/package.py --build-dir build-release/bin --cuda    on Linux
 
 On Windows it writes dist/MikanTrack_<version>_Win64.zip. On Linux it writes
-dist/MikanTrack_<version>_Linux64.tar.gz, and with --cuda also
-dist/MikanTrack_<version>_Linux64_cuda.tar.gz, which unpacks into the same
-folder. <version> is the VERSION of the project() call in CMakeLists.txt. The
-platform is the one the script runs on unless --platform names it.
+dist/MikanTrack_<version>_Linux64.tar.gz. With --cuda the tarball is the one a
+release ships, from a tree set up with InitialSetup.sh --cuda: it also holds
+fetch-nvidia.sh and nvidia-runtime.txt, MikanCommon's script and list, which
+fetch ONNX Runtime's CUDA provider library and the NVIDIA libraries it loads
+into the folder they are run from. The tarball itself holds none of those
+libraries. <version> is the VERSION of the project() call in CMakeLists.txt.
+The platform is the one the script runs on unless --platform names it.
 
 The Windows zip is flat: MikanTrack.exe and everything it needs at run time sit
 at the zip root, so the extracted folder runs as it is, with that folder as the
@@ -34,6 +37,7 @@ The release workflow runs this script, and so does a release cut by hand.
 """
 
 import argparse
+import fnmatch
 import glob
 import os
 import re
@@ -138,46 +142,59 @@ LINUX_BUNDLED_LIBRARIES = {
     "libonnxruntime.so.1": "onnxruntime",
 }
 
-# What the cuda tarball adds. ONNX Runtime loads the two provider libraries from its own
-# folder by name, and NVRTC loads its builtins library the same way, so those three are
-# the roots and the rest is what they link.
-LINUX_CUDA_ROOTS = [
-    "libonnxruntime_providers_shared.so",
-    "libonnxruntime_providers_cuda.so",
-    "libnvrtc-builtins.so.12.4",
-]
-LINUX_CUDA_LIBRARIES = {
-    "libonnxruntime_providers_shared.so": "onnxruntime",
-    "libonnxruntime_providers_cuda.so": "onnxruntime",
-    "libnvrtc-builtins.so.12.4": "nvidia",
-    "libcudart.so.12": "nvidia",
-    "libnvrtc.so.12": "nvidia",
-    "libcublas.so.12": "nvidia",
-    "libcublasLt.so.12": "nvidia",
-    "libcufft.so.11": "nvidia",
-    "libcurand.so.10": "nvidia",
-    "libcudnn.so.9": "nvidia",
-    "libcudnn_adv.so.9": "nvidia",
-    "libcudnn_cnn.so.9": "nvidia",
-    "libcudnn_engines_precompiled.so.9": "nvidia",
-    "libcudnn_engines_runtime_compiled.so.9": "nvidia",
-    "libcudnn_graph.so.9": "nvidia",
-    "libcudnn_heuristic.so.9": "nvidia",
-    "libcudnn_ops.so.9": "nvidia",
-}
+# What a tree set up for CUDA adds to the tarball. ONNX Runtime loads its CUDA provider
+# through the small bridge library, from its own folder by name, so the bridge ships with
+# the runtime. The provider library and the NVIDIA libraries it loads do not ship: the
+# script fetches them, from the list, into the folder the two are run from.
+LINUX_CUDA_PROVIDER = "libonnxruntime_providers_cuda.so"
+LINUX_CUDA_BRIDGE = "libonnxruntime_providers_shared.so"
+NVIDIA_RUNTIME_DIR = ROOT / "deps" / "nvidia-runtime"
+NVIDIA_FETCH_SCRIPT = "fetch-nvidia.sh"
+# The list under the name the script looks for beside itself
+NVIDIA_RUNTIME_LIST = "nvidia-runtime.txt"
+
+# What the tarball never holds, by name pattern: the provider library and NVIDIA's own
+NVIDIA_FETCHED_PATTERNS = [LINUX_CUDA_PROVIDER, "libcu*.so*", "libnv*.so*"]
 
 # License texts per group, from under the repo root, into licenses/<group>/ in the tarball
 LICENSE_GROUPS = {
     "onnxruntime": ["deps/onnxruntime/LICENSE", "deps/onnxruntime/ThirdPartyNotices.txt"],
     "opencv": ["deps/opencv/share/licenses/opencv4"],
     "sdl2": ["deps/sdl2/share/licenses/SDL2"],
-    "nvidia": ["deps/onnxruntime/nvidia-licenses"],
 }
 
 
 def fail(message):
     print(f"package.py: {message}", file=sys.stderr)
     sys.exit(1)
+
+
+def pinned_mikancommon_commit():
+    """The MikanCommon commit the build compiles, from its FetchContent pin."""
+    text = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    match = re.search(r'MikanXR/MikanCommon"\s+GIT_TAG\s+"([0-9a-f]{40})"', text)
+    if not match:
+        fail("no MikanCommon commit is pinned in CMakeLists.txt")
+    return match.group(1)
+
+
+def copy_nvidia_fetch(stage):
+    """The bridge library, and MikanCommon's fetch script and list as InitialSetup.sh
+    --cuda left them, which must be the ones of the commit the build compiles."""
+    if not (ONNXRUNTIME_LIB_DIR / LINUX_CUDA_PROVIDER).is_file():
+        fail(f"missing {ONNXRUNTIME_LIB_DIR / LINUX_CUDA_PROVIDER}: --cuda needs a tree set "
+             "up with InitialSetup.sh --cuda")
+    stamp = NVIDIA_RUNTIME_DIR / "COMMIT"
+    fetched = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else "none"
+    pinned = pinned_mikancommon_commit()
+    if fetched != pinned:
+        fail(f"{NVIDIA_RUNTIME_DIR} is from MikanCommon {fetched} and CMakeLists.txt pins "
+             f"{pinned}. Run InitialSetup.sh --cuda again.")
+
+    copy_into(stage, ONNXRUNTIME_LIB_DIR / LINUX_CUDA_BRIDGE, LINUX_CUDA_BRIDGE)
+    copy_into(stage, NVIDIA_RUNTIME_DIR / NVIDIA_FETCH_SCRIPT, NVIDIA_FETCH_SCRIPT)
+    copy_into(stage, NVIDIA_RUNTIME_DIR / "runtime.txt", NVIDIA_RUNTIME_LIST)
+    (stage / NVIDIA_FETCH_SCRIPT).chmod(0o755)
 
 
 def read_version():
@@ -530,40 +547,21 @@ def package_linux(args, version, build_dir, out_dir):
     copy_common_files(stage, args.resource_list)
     print(f"bundled {len(libraries)} libraries: {', '.join(sorted(libraries))}")
 
+    executables = [LINUX_BINARY, LINUX_LAUNCHER.name]
+    if args.cuda:
+        copy_nvidia_fetch(stage)
+        executables.append(NVIDIA_FETCH_SCRIPT)
+        print(f"cuda: {LINUX_CUDA_BRIDGE}, {NVIDIA_FETCH_SCRIPT} and {NVIDIA_RUNTIME_LIST}")
+
+    for entry in sorted(stage.iterdir()):
+        if any(fnmatch.fnmatch(entry.name, pattern) for pattern in NVIDIA_FETCHED_PATTERNS):
+            fail(f"{entry.name} is in the tarball, and it is a library the fetch script brings")
+
     tar_path = out_dir / f"{name}.tar.gz"
     write_tarball(stage, tar_path)
     shutil.rmtree(stage)
-    file_count = check_tarball(tar_path, [LINUX_BINARY, LINUX_LAUNCHER.name])
+    file_count = check_tarball(tar_path, executables)
     print(f"wrote {tar_path} ({file_count} files, {tar_path.stat().st_size / (1024 * 1024):.1f} MB)")
-
-    if args.cuda:
-        roots = []
-        for root in LINUX_CUDA_ROOTS:
-            path = ONNXRUNTIME_LIB_DIR / root
-            if not path.is_file():
-                fail(f"missing {path}: --cuda needs a tree set up with InitialSetup.sh --cuda")
-            roots.append(path)
-        cuda_libraries = gather_libraries(roots, LINUX_CUDA_LIBRARIES, ONNXRUNTIME_LIB_DIR)
-        for root in roots:
-            cuda_libraries[root.name] = root.resolve()
-        unlinked = sorted(set(LINUX_CUDA_LIBRARIES) - set(cuda_libraries))
-        if unlinked:
-            fail(f"{unlinked[0]} is in the cuda list and the CUDA provider no longer links it. "
-                 "Remove it from LINUX_CUDA_LIBRARIES in tools/package.py.")
-
-        cuda_stage = new_stage(out_dir / f"{name}_cuda")
-        for library, source in sorted(cuda_libraries.items()):
-            copy_into(cuda_stage, source, library)
-        fix_run_paths(cuda_stage, sorted(cuda_libraries))
-        copy_licenses(cuda_stage, cuda_libraries, LINUX_CUDA_LIBRARIES)
-        print(f"cuda: {len(cuda_libraries)} libraries: {', '.join(sorted(cuda_libraries))}")
-
-        cuda_path = out_dir / f"{name}_cuda.tar.gz"
-        write_tarball(cuda_stage, cuda_path)
-        shutil.rmtree(cuda_stage)
-        file_count = check_tarball(cuda_path, [])
-        print(f"wrote {cuda_path} ({file_count} files, "
-              f"{cuda_path.stat().st_size / (1024 * 1024):.1f} MB)")
 
 
 def main():
@@ -586,8 +584,9 @@ def main():
     parser.add_argument("--require-ovrlipsync", action="store_true",
                         help="Windows: fail when the build has no OVRLipSync.dll, as a release must have it")
     parser.add_argument("--cuda", action="store_true",
-                        help="Linux: also write the _cuda tarball with the CUDA provider and the "
-                             "NVIDIA libraries")
+                        help="Linux: the release tarball, from a tree set up with --cuda, which "
+                             "also holds the script that fetches the CUDA provider and the NVIDIA "
+                             "libraries")
     parser.add_argument("--print-version", action="store_true",
                         help="print the version from CMakeLists.txt and exit")
     args = parser.parse_args()

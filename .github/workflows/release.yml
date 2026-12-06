@@ -1,9 +1,9 @@
 name: Release
 
 # Pushing a v<version> tag builds the release configuration on Windows and on Linux and
-# drafts a GitHub release with every file attached: MikanTrack_<version>_Win64.zip,
-# MikanTrack_<version>_Linux64.tar.gz and MikanTrack_<version>_Linux64_cuda.tar.gz. The
-# draft is never published automatically: the notes and the files get a human read first.
+# drafts a GitHub release with every file attached: MikanTrack_<version>_Win64.zip and
+# MikanTrack_<version>_Linux64.tar.gz. The draft is never published automatically: the
+# notes and the files get a human read first.
 #
 # Each build job uploads its files as a workflow artifact, and the draft job, on a tag push
 # only, collects them. A manual run is a dry run: it builds, packages, checks and uploads
@@ -296,31 +296,30 @@ jobs:
           tools/steamrt/run.sh tools/steamrt/check_platform.sh dist/smoke
           tools/steamrt/run.sh tools/linux/smoke_test.sh dist/smoke --test-vmc --loc-test
 
-      # Extract the cuda tarball into the same folder. The CUDA provider library carries
-      # no run path: in the app the binary's run path and the app's own loading of the
-      # NVIDIA libraries by path find them, which check_cuda_tree.sh stands in for with
-      # LD_LIBRARY_PATH. The runner has no NVIDIA driver, so no CUDA session can be made:
-      # a model load must fall back to the CPU provider cleanly with the NVIDIA libraries
-      # present, which --test-charuco shows, as it loads the hand models. On a machine
-      # with the driver the same load runs on CUDA.
-      - name: Smoke test the cuda tarball
+      # Run the tarball's own fetch script in the same folder, on the runner, as a person
+      # with the tarball would: it brings the CUDA provider library and the NVIDIA
+      # libraries. The provider library carries no run path: in the app the binary's run
+      # path and the app's own loading of the NVIDIA libraries by path find them, which
+      # check_cuda_tree.sh stands in for with LD_LIBRARY_PATH. The runner has no NVIDIA
+      # driver, so no CUDA session can be made: a model load must fall back to the CPU
+      # provider cleanly with the NVIDIA libraries present, which --test-charuco shows, as
+      # it loads the hand models. On a machine with the driver the same load runs on CUDA.
+      - name: Smoke test the fetched NVIDIA libraries
         env:
           MIKAN_STEAMRT_IMAGE: platform
         run: |
-          tar -xzf build-steamrt/dist/MikanTrack_*_Linux64_cuda.tar.gz -C build-steamrt/dist/smoke
+          build-steamrt/dist/smoke/fetch-nvidia.sh
           tools/steamrt/run.sh tools/linux/check_cuda_tree.sh dist/smoke
           tools/steamrt/run.sh tools/linux/smoke_test.sh dist/smoke --test-charuco
           grep -qE "falling back to CPU|EP: CUDA" build-steamrt/dist/smoke/test-charuco.log || { echo "--test-charuco did not try the CUDA provider"; exit 1; }
 
-      # The draft job takes the tarballs from here, and a dry run stops here. They are
-      # compressed already, so the artifact stores them as they are.
+      # The draft job takes the tarball from here, and a dry run stops here. It is
+      # compressed already, so the artifact stores it as it is.
       - name: Upload release artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: MikanTrack-Release-Linux
-          path: |
-            build-steamrt/dist/MikanTrack_*_Linux64.tar.gz
-            build-steamrt/dist/MikanTrack_*_Linux64_cuda.tar.gz
+          path: build-steamrt/dist/MikanTrack_*_Linux64.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -352,5 +351,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             dist/MikanTrack_*_Win64.zip \
             dist/MikanTrack_*_Linux64.tar.gz \
-            dist/MikanTrack_*_Linux64_cuda.tar.gz \
             --repo "$GITHUB_REPOSITORY" --draft --generate-notes --verify-tag
