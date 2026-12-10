@@ -113,6 +113,17 @@ The free functions `makeHandFusionConfig`, `makeBodyDimensions`, `makeAvatarReta
 
 `FrontCameraTracker` (`src/App/FrontCameraTracker.h`/`.cpp`, in the core) is a front-camera project's tracking as one object with no thread, capture device, recorder or socket: `processFrame` takes an undistorted BGR frame and its time and returns the frame's VMC datagrams. It runs the stages the vision thread runs for a front-camera project, in its order: the hand pipeline seeded from the last body observation, the whole-body tracker, the hand side correction, the lift, the webcam face and the Blink stage, the face profile, the front-camera retarget (the position pipeline on a frame it cannot solve), and `OscStreamer::encodeFrame`. `setVisemes` carries the mouth in, `setAvatar` the model and skeleton, and `captureNeutral` takes the neutral into its own copy of the config. The desktop app does not use it: the vision thread keeps its own path, with its recording taps, timings, phone face and other cameras. A change to the order or the wiring of the front-camera stages in `VisionThread` or `CameraContext` is made in this class too. `--front-camera-datagrams` drives it over a take's raw frames.
 
+### The tracker in a browser
+
+The web module ([build.md](./build.md)) is `FrontCameraTracker` behind a handful of exported functions (`src/Web/WebTracker.cpp`): create from a project's JSON or a field of view, set the avatar from a VRM file's bytes (parsed with no image decoder), push an RGBA frame, read the frame's datagrams, capture the neutral. A page reaches it through `web/mikantrack.mjs`, which starts two workers:
+
+- The tracker worker (`web/tracker-worker.mjs`) hosts the module. It draws each `VideoFrame` to an `OffscreenCanvas`, reads its pixels into the module's memory, and posts the frame's datagrams back. The page sends the next frame when the last one's datagrams arrive.
+- The inference worker (`web/inference-worker.mjs`) runs the four models under onnxruntime-web. The models the page names (the whole-body model by default) run on WebGPU where the browser has an adapter, and the rest on the WASM provider, which is the faster one for the small models.
+
+The module cannot await a model: its stages call `OnnxSession::run` and expect the outputs on return. So `OnnxSessionWeb.cpp` writes a request block into the module's memory, which is a `SharedArrayBuffer` both workers hold, posts the block's address to the inference worker over a `MessagePort`, and sleeps in `Atomics.wait` on the block's state word. The inference worker reads the input floats in place, runs the session, writes the output floats into the buffers the block names, and wakes the module. A run whose outputs do not fit the buffers answers with their sizes and holds the tensors for a second request. The block's layout is declared in `OnnxSessionWeb.cpp` and mirrored as word offsets at the top of `inference-worker.mjs`: a change to one is made in the other. The page must be cross-origin isolated for the shared memory.
+
+The browser's whole-body model is RTMW-m (2D, 256x192), loaded under the `Rtmw3dWholeBody` backend through `BodyPoseTrackerConfig::landmarkModelFile`. The desktop keeps RTMW3D-X.
+
 ---
 
 ## Localization

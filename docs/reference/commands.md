@@ -88,6 +88,39 @@ It serves `http://127.0.0.1:47380/mcp` from its own window, building its venv an
 
 ---
 
+## Web module
+
+The tracker as a module for a browser ([build.md](./build.md)). Run from the repo root, under Git Bash on Windows.
+
+```
+python tools/setup_web.py
+```
+
+Fetches the Emscripten SDK, builds OpenCV for WebAssembly and fetches onnxruntime-web, all into `deps-web/` (about 2.3 GB, most of it the SDK). A step whose result is present is skipped. `--clean` rebuilds OpenCV.
+
+```
+export EMSDK="$PWD/deps-web/emsdk" EM_CONFIG="$PWD/deps-web/emsdk/.emscripten"
+cmake -S . -B build-web -G Ninja -DCMAKE_TOOLCHAIN_FILE=$EMSDK/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build-web
+```
+
+Builds `build-web/mikantrack_web.mjs` and `.wasm`.
+
+```
+python tools/web_serve.py --models <folder holding rtmw_m_256_fp16.onnx>
+```
+
+Serves `web/`, the module from `build-web/`, onnxruntime-web and the models on `http://127.0.0.1:8817/`, cross-origin isolated. `test.html` (the default page) tracks a webcam and shows the landmarks, the frame rate, the tracker's time per frame and the datagram rate. `--models` may repeat, and `models/` is searched last.
+
+The parity check runs a take's raw frames through the browser tracker and compares its datagrams with the desktop build's:
+
+```
+build/RelWithDebInfo/MikanTrack.exe --front-camera-datagrams <recording.jsonl> native.bin model=rtmw_m_256.onnx
+python tools/web_serve.py --models <folder> --take <recording.jsonl> --reference native.bin --out web.bin
+```
+
+Then open `http://127.0.0.1:8817/parity.html?model=rtmw_m_256.onnx` in a browser with WebGPU. `gpu=0` keeps every model on the WASM provider and `limit=<frames>` stops early. The page's title turns to `done` when `web.bin` is written. The two files hold the same frames in the same layout. They are compared bone by bone, not byte by byte: the two builds run the models on different providers, and a hand found a frame earlier on one side shows as a short run of frames that differ.
+
 ## Package a release
 
 ```

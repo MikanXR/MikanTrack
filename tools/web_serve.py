@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Serves the browser tracker from the source tree, cross-origin isolated, on localhost.
+
+    python tools/web_serve.py [--port 8817] [--build build-web] [--models <dir> ...]
+        [--take <recording.jsonl> --reference <native.bin> --out <web.bin> [--vrm <file.vrm>]]
+
+URL paths:
+    /                       web/ (the page loader, the workers, test.html, parity.html)
+    /mikantrack_web.*       the module from the web build tree
+    /ort/                   deps-web/onnxruntime-web (tools/setup_web.py)
+    /models/                the first --models folder that holds the file, then models/
+
+With --take, the parity page's take:
+    /take/info.json         the recorded project, the rig, the frame size and the frame list.
+                            The frames and their times are read from --reference, the file
+                            --front-camera-datagrams wrote for the take.
+    /take/avatar.vrm        the recorded avatar, or --vrm
+    /take/frame/<index>     one raw frame decoded to RGBA rows (needs opencv-python)
+    POST /take/result       written to --out
+    POST /take/summary      printed
+"""
+
+import argparse
+import json
+import mimetypes
+import struct
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("application/wasm", ".wasm")
+
+
+def read_reference_frames(path):
+    data = Path(path).read_bytes()
+    if data[:4] != b"MTDG":
+        raise SystemExit(f"{path} is not a datagram file")
+    frames = []
+    offset = 8
+    while offset < len(data):
+        frame_index, timestamp_ms, packet_count = struct.unpack_from("<qdI", data, offset)
+        offset += 20
+        for _ in range(packet_count):
+            (size,) = struct.unpack_from("<I", data, offset)
+            offset += 4 + size
+        frames.append({"index": frame_index, "timestampMs": timestamp_ms})
+    return frames
+
+
+class Take:
+    def __init__(self, args):
+        import cv2  # only a take needs it
+
+        self.cv2 = cv2
+        recording = Path(args.take)
+        with recording.open("r", encoding="utf-8") as file:
+            header = json.loads(file.readline())
+        config = header["appConfig"]
+        self.frame_dir = recording.with_name(recording.stem + "_frames")
+        self.camera_index = int(config.get("frontCamera", {}).get("cameraIndex", 0))
+        self.vrm = Path(args.vrm or config["avatar"]["modelPath"])
+        rig = self.vrm.with_name(self.vrm.stem + ".mikanrig.json")
+        frames = read_reference_frames(args.reference)
+        first = cv2.imread(str(self.frame_path(frames[0]["index"])), cv2.IMREAD_COLOR)
+        self.info = json.dumps({
+            "configJson": json.dumps(config),
+            "rigJson": rig.read_text(encoding="utf-8") if rig.exists() else "",
+            "width": first.shape[1],
+            "height": first.shape[0],
+            "frames": frames,
+        }).encode()
+        self.out = Path(args.out)
+
+    def frame_path(self, frame_index):
+        return self.frame_dir / f"cam{self.camera_index}_{frame_index}.jpg"
+
+    def frame_rgba(self, frame_index):
+        image = self.cv2.imread(str(self.frame_path(frame_index)), self.cv2.IMREAD_COLOR)
+        return self.cv2.cvtColor(image, self.cv2.COLOR_BGR2RGBA).tobytes()
+
+
+def make_handler(args, take):
+    model_dirs = [Path(folder) for folder in args.models] + [ROOT / "models"]
+    build_dir = (ROOT / args.build).resolve()
+
+    def resolve(url_path):
+        if url_path.startswith("/mikantrack_web."):
+            return build_dir / url_path[1:]
+        if url_path.startswith("/ort/"):
+            return ROOT / "deps-web" / "onnxruntime-web" / url_path[5:]
+        if url_path.startswith("/models/"):
+            for folder in model_dirs:
+                if (folder / url_path[8:]).is_file():
+                    return folder / url_path[8:]
+            return None
+        return ROOT / "web" / (url_path[1:] or "test.html")
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format, *arguments):
+            pass
+
+        def reply(self, status, body, content_type="application/octet-stream"):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            url_path = self.path.split("?", 1)[0]
+            if ".." in url_path:
+                return self.reply(400, b"")
+            if url_path.startswith("/take/"):
+                if take is None:
+                    return self.reply(404, b"no take")
+                if url_path == "/take/info.json":
+                    return self.reply(200, take.info, "application/json")
+                if url_path == "/take/avatar.vrm":
+                    return self.reply(200, take.vrm.read_bytes())
+                if url_path.startswith("/take/frame/"):
+                    return self.reply(200, take.frame_rgba(int(url_path[12:])))
+                return self.reply(404, b"")
+            path = resolve(url_path)
+            if path is None or not path.is_file():
+                return self.reply(404, b"not found")
+            self.reply(200, path.read_bytes(), mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            if take is not None and self.path == "/take/result":
+                take.out.write_bytes(body)
+                print(f"wrote {take.out} ({len(body)} bytes)", flush=True)
+                return self.reply(200, b"")
+            if take is not None and self.path == "/take/summary":
+                print("summary " + body.decode("utf-8", "replace"), flush=True)
+                return self.reply(200, b"")
+            self.reply(404, b"")
+
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--port", type=int, default=8817)
+    parser.add_argument("--build", default="build-web", help="the web build tree, under the repo root")
+    parser.add_argument("--models", action="append", default=[], help="a folder searched for model files")
+    parser.add_argument("--take", help="a recording's .jsonl, with its raw frames beside it")
+    parser.add_argument("--reference", help="the take's datagram file from --front-camera-datagrams")
+    parser.add_argument("--out", help="where the browser's datagram file is written")
+    parser.add_argument("--vrm", help="the avatar in place of the recorded one")
+    args = parser.parse_args()
+    if args.take and not (args.reference and args.out):
+        parser.error("--take needs --reference and --out")
+
+    take = Take(args) if args.take else None
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args, take))
+    print(f"serving http://127.0.0.1:{args.port}/", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

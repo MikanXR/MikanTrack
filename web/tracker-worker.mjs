@@ -1,0 +1,117 @@
+// The tracker worker: hosts the tracker module and feeds it frames.
+//
+// The module sleeps inside a call while a model runs in the inference worker,
+// so this worker answers nothing during a frame. The page sends the next
+// frame once the last one's datagrams have come back.
+//
+// Messages from the page:
+//   { type: 'init', port, moduleUrl }          port reaches the inference worker
+//   { type: 'create', configJson, width, height, fovDegrees, modelDir, bodyModel }
+//   { type: 'avatar', bytes, rigJson }         bytes: an ArrayBuffer, or null for no avatar
+//   { type: 'frame', id, timestampMs, image }  image: a VideoFrame or an ImageBitmap
+//   { type: 'frame', id, timestampMs, rgba, width, height }  raw RGBA rows, top row first
+//   { type: 'neutral' }
+// Messages to the page:
+//   { type: 'ready' } { type: 'created', ok } { type: 'avatar', ok } { type: 'neutral', ok }
+//   { type: 'datagrams', id, packets, solved, landmarks, trackMs }
+//   { type: 'error', message }
+
+let Module = null;
+let canvas = null;
+let context = null;
+let framePtr = 0;
+let frameCapacity = 0;
+
+// The memory's buffer changes when the module grows it, so every view is
+// made at the moment of use
+const bytesAt = (pointer, length) => new Uint8Array(Module.wasmMemory.buffer, pointer, length);
+
+function withText(text, call) {
+	const pointer = Module.stringToNewUTF8(text ?? '');
+	try {
+		return call(pointer);
+	} finally {
+		Module._free(pointer);
+	}
+}
+
+function readPixels(image) {
+	const width = image.displayWidth ?? image.width;
+	const height = image.displayHeight ?? image.height;
+	if (canvas === null || canvas.width !== width || canvas.height !== height) {
+		canvas = new OffscreenCanvas(width, height);
+		context = canvas.getContext('2d', { willReadFrequently: true });
+	}
+	context.drawImage(image, 0, 0);
+	image.close?.();
+	return { rgba: context.getImageData(0, 0, width, height).data, width, height };
+}
+
+function pushFrame(message) {
+	const pixels = message.image !== undefined ? readPixels(message.image) : message;
+	const byteCount = pixels.width * pixels.height * 4;
+	if (byteCount > frameCapacity) {
+		if (framePtr !== 0)
+			Module._free(framePtr);
+		framePtr = Module._malloc(byteCount);
+		frameCapacity = byteCount;
+	}
+	bytesAt(framePtr, byteCount).set(pixels.rgba.subarray(0, byteCount));
+
+	const started = performance.now();
+	const packetCount = Module._mikanTrackPushFrame(framePtr, pixels.width, pixels.height, message.timestampMs);
+	const trackMs = performance.now() - started;
+
+	// Copies: the module reuses the datagrams' bytes on the next frame
+	const packets = [];
+	for (let index = 0; index < packetCount; ++index)
+		packets.push(bytesAt(Module._mikanTrackPacketData(index), Module._mikanTrackPacketSize(index)).slice());
+	self.postMessage({
+		type: 'datagrams',
+		id: message.id,
+		packets,
+		solved: Module._mikanTrackLastFrameSolved() !== 0,
+		landmarks: message.wantLandmarks ? Module.UTF8ToString(Module._mikanTrackBodyLandmarks()) : '',
+		trackMs,
+	}, packets.map((packet) => packet.buffer));
+}
+
+function setAvatar(message) {
+	if (message.bytes === null)
+		return Module._mikanTrackSetAvatar(0, 0, 0) !== 0;
+	const source = new Uint8Array(message.bytes);
+	const pointer = Module._malloc(source.length);
+	try {
+		bytesAt(pointer, source.length).set(source);
+		return withText(message.rigJson, (rigPtr) => Module._mikanTrackSetAvatar(pointer, source.length, rigPtr)) !== 0;
+	} finally {
+		Module._free(pointer);
+	}
+}
+
+self.onmessage = async (event) => {
+	const message = event.data;
+	try {
+		if (message.type === 'init') {
+			const createModule = (await import(message.moduleUrl)).default;
+			Module = await createModule({ mikanInferencePort: message.port });
+			message.port.postMessage({ type: 'memory', memory: Module.wasmMemory });
+			self.postMessage({ type: 'ready' });
+		} else if (message.type === 'create') {
+			const ok = withText(message.configJson, (configPtr) =>
+				withText(message.modelDir, (modelDirPtr) =>
+					withText(message.bodyModel, (bodyModelPtr) =>
+						Module._mikanTrackCreate(configPtr, message.width, message.height, message.fovDegrees ?? 0,
+							modelDirPtr, bodyModelPtr)))) !== 0;
+			self.postMessage({ type: 'created', ok });
+		} else if (message.type === 'avatar') {
+			self.postMessage({ type: 'avatar', ok: setAvatar(message) });
+		} else if (message.type === 'frame') {
+			pushFrame(message);
+		} else if (message.type === 'neutral') {
+			self.postMessage({ type: 'neutral', ok: Module._mikanTrackCaptureNeutral() !== 0 });
+		}
+	} catch (error) {
+		self.postMessage({ type: 'error', message: String(error?.stack ?? error) });
+	}
+};

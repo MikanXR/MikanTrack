@@ -187,6 +187,24 @@ An existing `build/` tree keeps the value it was configured with until the gener
 
 `MikanTrackCore` is the part of the tracker with no window, capture device, thread or settings folder: the models and their sessions, the trackers, the lift, the retarget, the face and mouth stages, the VRM parse, the config mappings, `FrontCameraTracker`, and the stream's encoding with the socket it can send on (so the core links `ws2_32` on Windows). It compiles MikanCommon's `UTILITY`, `COREAPP`, `MATH`, `OPENCV` and `ONNX` sets and carries OpenCV and ONNX Runtime to whatever links it. Only `OnnxSession.cpp` includes an ONNX Runtime header. Its sources are named one by one in `CORE_SRC`.
 
+### The web module
+
+Configured with Emscripten's toolchain, the same `CMakeLists.txt` builds two targets and nothing of the app: `MikanTrackCore` and `mikantrack_web`, the tracker as an ES module for a Web Worker (`mikantrack_web.mjs` and `mikantrack_web.wasm`, about 3.4 MB with OpenCV linked in). The Emscripten branch ends in a `return()` ahead of every app section.
+
+- The core swaps `src/Vision/OnnxSession.cpp` for `src/Web/OnnxSessionWeb.cpp`, which names no runtime: it reaches onnxruntime-web in the page's inference worker through the module's shared memory ([architecture.md](./architecture.md)).
+- Of MikanCommon it compiles the files that need no system library: `OSUtils`, `PathUtils`, `StringUtils`, `Logger`, and the `MATH` and `OPENCV` sets. The hash, the driver probe and the execution provider stay out.
+- `mikantrack_web` adds `src/Web/WebTracker.cpp` (the module's exported functions) and the app's `AppConfig.cpp`, for the project's JSON.
+- Every object carries `-pthread -msimd128 -fwasm-exceptions`, as OpenCV's WebAssembly build does. The thread flag is there for the shared memory, which the inference worker reads and writes. The module starts no thread.
+- The module links with `-sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=worker --no-entry`, 256 MB of memory that grows to 2 GB, and `wasmMemory` exported.
+
+`tools/setup_web.py` fills `deps-web/`, which is ignored by git and sits outside `deps/` so the desktop setup's wipe leaves it alone:
+
+- `deps-web/emsdk`: the Emscripten SDK at 5.0.6
+- `deps-web/opencv`: OpenCV 4.10.0's `core`, `imgproc` and `calib3d` (with `flann` and `features2d`, which `calib3d` needs) as static libraries, with no image codecs and no parallel framework
+- `deps-web/onnxruntime-web`: the module and WebAssembly files of onnxruntime-web 1.31.1 from the npm registry
+
+`web/` holds the scripts that run the module in a page: `mikantrack.mjs` (the page's loader), `tracker-worker.mjs`, `inference-worker.mjs`, `test.html` and `parity.html`.
+
 The executable target is `MikanTrack`, with the `WIN32` keyword on Windows. `WIN32` means a GUI subsystem with no console window attached, so the logger writes to `.log` files next to the exe rather than stdout being visible interactively (console output still appears when the exe is launched from a terminal). ImGui's `.cpp` files are listed directly in the target's sources and compiled into the exe; there is no separate ImGui static library.
 
 On Linux the binary is written to `build/bin/MikanTrack`. Its build run path is `$ORIGIN` plus the `deps/` library folders CMake adds for the OpenCV and ONNX Runtime it links, so the build tree runs in place. The link passes `--disable-new-dtags`, so the run path is a `DT_RPATH` rather than a `DT_RUNPATH`. The loader applies an executable's `DT_RPATH` to the dependencies of every library that carries no run path of its own, which the Linux release relies on (see Release below). The Windows resource script, the `WIN32` keyword and the Win32 link libraries are Windows only.
