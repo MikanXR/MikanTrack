@@ -20,7 +20,7 @@ Read these for context, and keep them current as part of doing work:
 - **[plan.md](./docs/plan.md)**: the living plan (Now / Next / Later / Open questions). After completing meaningful work, update it to reflect the current state.
 
 [docs/reference/](./docs/reference/)
-- **[build.md](./docs/reference/build.md)**: toolchain, `InitialSetup_x64.bat` and `InitialSetup.sh`, the single-target CMake setup, dependency and model tables, post-build copies. Keep it current as dependencies or build conventions change.
+- **[build.md](./docs/reference/build.md)**: toolchain, `InitialSetup_x64.bat` and `InitialSetup.sh`, the CMake setup with its core library and app targets, dependency and model tables, post-build copies. Keep it current as dependencies or build conventions change.
 - **[commands.md](./docs/reference/commands.md)**: cheat sheet of setup, build, self-test, and replay-tool commands. Add new tooling commands here as they arrive.
 - **[architecture.md](./docs/reference/architecture.md)**: the module map, the frame anatomy of one vision-thread iteration, the threading model, and the config system. Keep it current as modules are added or the frame loop changes.
 - **[conventions.md](./docs/reference/conventions.md)**: the coordinate spaces, palm/forearm/head frames, angle sign conventions, and units, with their named conversion points. Governs spatial semantics. Update the named conversion points if they move.
@@ -60,7 +60,7 @@ Read these for context, and keep them current as part of doing work:
 
 ### Build gotchas
 
-- CMake collects sources with `file(GLOB)`: a new `.cpp` needs a CMake re-run before it links, and a new `src/` directory needs a CMake edit (glob, sources, source_group, include dir).
+- CMake collects sources with `file(GLOB)`: a new `.cpp` needs a CMake re-run before it links, and a new `src/` directory needs a CMake edit (glob, sources, source_group, include dir). A new `.cpp` that belongs to `MikanTrackCore` is added to `CORE_SRC` by name.
 - The exe must run with its working directory at the exe directory; model paths are relative and fail silently otherwise.
 - `InitialSetup_x64.bat` deletes and re-downloads `deps/` wholesale (about 1.3 GB). Never store anything in `deps/`.
 

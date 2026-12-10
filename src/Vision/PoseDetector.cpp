@@ -113,19 +113,15 @@ void PoseDetector::detect(const cv::Mat& bgrFrame, std::vector<PersonDetection>&
 	cv::split(*letterboxed, m_channelPlanes.data());
 
 	const std::array<int64_t, 4> inputShape= {1, 3, kPersonInputSize, kPersonInputSize};
-	Ort::Value inputTensor= Ort::Value::CreateTensor<float>(
-		OnnxSession::getCpuMemoryInfo(),
-		m_inputBuffer.data(), m_inputBuffer.size(),
-		inputShape.data(), inputShape.size());
-
-	std::vector<Ort::Value> outputs= m_session.run(&inputTensor, 1);
+	const std::vector<OnnxOutput>& outputs=
+		m_session.run(m_inputBuffer.data(), m_inputBuffer.size(), inputShape.data(), inputShape.size());
 
 	// -- Postprocess (mp_persondet.py::_postprocess) --
-	const float* boxData= outputs[m_boxOutputIndex].GetTensorData<float>();
-	const float* scoreData= outputs[m_scoreOutputIndex].GetTensorData<float>();
+	const float* boxData= outputs[m_boxOutputIndex].data;
+	const float* scoreData= outputs[m_scoreOutputIndex].data;
 	const size_t anchorCount= std::min(
 		m_anchors.size(),
-		(size_t)outputs[m_scoreOutputIndex].GetTensorTypeAndShapeInfo().GetShape()[1]);
+		(size_t)outputs[m_scoreOutputIndex].shape[1]);
 
 	const float scale= (float)std::max(frameWidth, frameHeight);
 	const float invInputSize= 1.f / (float)kPersonInputSize;

@@ -164,18 +164,14 @@ void RtmPoseModel::estimate(const cv::Mat& bgrFrame, const glm::vec2& boxMin, co
 	cv::split(m_rgbMat, m_channelPlanes.data());
 
 	const std::array<int64_t, 4> inputShape= {1, 3, m_inputHeight, m_inputWidth};
-	Ort::Value inputTensor= Ort::Value::CreateTensor<float>(
-		OnnxSession::getCpuMemoryInfo(),
-		m_inputBuffer.data(), m_inputBuffer.size(),
-		inputShape.data(), inputShape.size());
-
-	std::vector<Ort::Value> outputs= m_session.run(&inputTensor, 1);
+	const std::vector<OnnxOutput>& outputs=
+		m_session.run(m_inputBuffer.data(), m_inputBuffer.size(), inputShape.data(), inputShape.size());
 	if ((int)outputs.size() <= std::max(m_simccXOutputIndex, std::max(m_simccYOutputIndex, m_simccZOutputIndex)))
 		return;
 
 	if (m_keypointCount == 0)
 	{
-		const std::vector<int64_t> shape= outputs[m_simccXOutputIndex].GetTensorTypeAndShapeInfo().GetShape();
+		const std::vector<int64_t> shape= outputs[m_simccXOutputIndex].shape;
 		const int count= shape.size() == 3 ? (int)shape[1] : 0;
 		if (count <= 0 || count > RTM_MAX_KEYPOINT_COUNT)
 		{
@@ -188,9 +184,9 @@ void RtmPoseModel::estimate(const cv::Mat& bgrFrame, const glm::vec2& boxMin, co
 	const int simccX= (int)(m_inputWidth * kSimccSplitRatio);
 	const int simccY= (int)(m_inputHeight * kSimccSplitRatio);
 	const int simccZ= (int)(m_depthBins * kSimccSplitRatio);
-	const float* rowsX= outputs[m_simccXOutputIndex].GetTensorData<float>();
-	const float* rowsY= outputs[m_simccYOutputIndex].GetTensorData<float>();
-	const float* rowsZ= m_simccZOutputIndex >= 0 ? outputs[m_simccZOutputIndex].GetTensorData<float>() : nullptr;
+	const float* rowsX= outputs[m_simccXOutputIndex].data;
+	const float* rowsY= outputs[m_simccYOutputIndex].data;
+	const float* rowsZ= m_simccZOutputIndex >= 0 ? outputs[m_simccZOutputIndex].data : nullptr;
 
 	// -- Decode: per-axis argmax / split ratio, then back through the crop --
 	cv::Mat inverseWarp;

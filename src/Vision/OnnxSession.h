@@ -1,25 +1,33 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "onnxruntime_cxx_api.h"
+// One output of a run: the tensor's floats and its shape. The floats belong
+// to the session and stay valid until its next run, or until it is destroyed.
+struct OnnxOutput
+{
+	const float* data= nullptr;
+	std::vector<int64_t> shape;
+};
 
-// Thin wrapper around Ort::Session with GPU-first execution provider
-// selection and cached input/output metadata. The GPU provider is MikanCommon's
-// OnnxProviders: DirectML on Windows and CUDA on Linux.
+// A loaded model with cached input/output metadata, run with one float input.
+// The runtime behind it is the build's: ONNX Runtime with GPU-first execution
+// provider selection on the desktop (MikanCommon's OnnxProviders, DirectML on
+// Windows and CUDA on Linux), and the page's inference worker in a browser.
+// No runtime type appears here, so the model classes compile against either.
 //
 // THREAD AFFINITY: All OnnxSession instances are expected to be created, run,
-// and destroyed on the single inference (vision) thread. Ort::Session is not
-// used concurrently anywhere in this app, and the shared Ort::Env outlives
-// all sessions (it is a process-lifetime singleton).
+// and destroyed on the single inference (vision) thread. No session is used
+// concurrently anywhere in this app.
 class OnnxSession
 {
 public:
-	OnnxSession()= default;
-	~OnnxSession()= default;
+	OnnxSession();
+	~OnnxSession();
 
 	// Non-copyable
 	OnnxSession(const OnnxSession&)= delete;
@@ -36,7 +44,7 @@ public:
 	// Returns false if the model can't be loaded at all.
 	bool create(const std::string& modelPath, const std::string& preferredEp);
 
-	bool isValid() const { return m_session != nullptr; }
+	bool isValid() const;
 
 	// "DirectML", "CUDA" or "CPU" (or "none" before create succeeds)
 	const char* activeEp() const { return m_activeEp.c_str(); }
@@ -57,35 +65,27 @@ public:
 	// don't order them consistently across models.
 	int findOutputByLastDim(int64_t lastDim) const;
 
-	// Runs the session over all outputs. Inputs are in model input order.
-	std::vector<Ort::Value> run(const Ort::Value* inputs, size_t inputCount);
-
-	// Runs the session over a SUBSET of outputs, returned in the order the
-	// indices were given. ONNX Runtime prunes the graph to what was asked for,
-	// so branches feeding only unrequested outputs never execute - which is
-	// the difference between paying for a model's auxiliary heads and not.
-	std::vector<Ort::Value> runOutputs(
-		const Ort::Value* inputs, size_t inputCount,
-		const int* outputIndices, size_t outputIndexCount);
-
-	// CPU memory info for building input tensors over preallocated buffers
-	static const Ort::MemoryInfo& getCpuMemoryInfo();
+	// Runs the session over all outputs, in model output order, with the one
+	// float input the caller prepared: inputElementCount floats in the shape
+	// given. The caller's buffer is read in place and must outlive the call.
+	const std::vector<OnnxOutput>& run(
+		const float* inputData, size_t inputElementCount,
+		const int64_t* inputShape, size_t inputRank);
 
 private:
-	static Ort::Env& getSharedEnv();
+	// The runtime's session and the tensors of its last run
+	struct Runtime;
 
-	void cacheIoMetadata();
 	void logModelInfo(const std::string& modelPath) const;
 
-	std::unique_ptr<Ort::Session> m_session;
+	std::unique_ptr<Runtime> m_runtime;
+	std::vector<OnnxOutput> m_outputs;
 	std::string m_activeEp= "none";
 	// The path create() was given, carried as the text of each run's profiler zone
 	std::string m_modelPath;
 
 	std::vector<std::string> m_inputNames;
 	std::vector<std::string> m_outputNames;
-	std::vector<const char*> m_inputNamePtrs;
-	std::vector<const char*> m_outputNamePtrs;
 	std::vector<std::vector<int64_t>> m_inputShapes;
 	std::vector<std::vector<int64_t>> m_outputShapes;
 };

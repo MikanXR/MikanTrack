@@ -298,15 +298,94 @@ file(GLOB PIPELINE_SRC     ${ROOT_DIR}/src/Pipeline/*.h     ${ROOT_DIR}/src/Pipe
 file(GLOB UI_SRC           ${ROOT_DIR}/src/UI/*.h           ${ROOT_DIR}/src/UI/*.cpp)
 file(GLOB TESTS_SRC        ${ROOT_DIR}/src/Tests/*.h        ${ROOT_DIR}/src/Tests/*.cpp)
 
-set(MIKAN_COMMON_SRC
+# ---------------------------------------------------------------- the tracking core
+# MikanTrackCore is the part of the tracker with no window, capture device,
+# socket or settings folder: the models and their sessions, the trackers, the
+# lift, the retarget, the face and mouth stages, and the stream's encoding.
+# The app links it, and so does any other form of the tracker. Its sources are
+# named one by one, so a file added to one of these folders joins the app
+# until it is listed here.
+set(CORE_SRC
+    ${ROOT_DIR}/src/App/AppConfigMapping.cpp
+    ${ROOT_DIR}/src/Vision/BodyHandHints.cpp
+    ${ROOT_DIR}/src/Vision/BodyPoseTracker.cpp
+    ${ROOT_DIR}/src/Vision/HandLandmarkModel.cpp
+    ${ROOT_DIR}/src/Vision/HandRoiQuality.cpp
+    ${ROOT_DIR}/src/Vision/HandSideMatch.cpp
+    ${ROOT_DIR}/src/Vision/HandTrackingPipeline.cpp
+    ${ROOT_DIR}/src/Vision/LumaFlickerTracker.cpp
+    ${ROOT_DIR}/src/Vision/OnnxSession.cpp
+    ${ROOT_DIR}/src/Vision/PalmDetector.cpp
+    ${ROOT_DIR}/src/Vision/PoseDetector.cpp
+    ${ROOT_DIR}/src/Vision/RtmPoseModel.cpp
+    ${ROOT_DIR}/src/Vision/SsdAnchors.cpp
+    ${ROOT_DIR}/src/Tracking/BodyPoseSolver.cpp
+    ${ROOT_DIR}/src/Tracking/HandBoneCalibrator.cpp
+    ${ROOT_DIR}/src/Tracking/HandFusion.cpp
+    ${ROOT_DIR}/src/Tracking/HandPoseModel.cpp
+    ${ROOT_DIR}/src/Tracking/HandStateEstimator.cpp
+    ${ROOT_DIR}/src/Tracking/LandmarkTo3D.cpp
+    ${ROOT_DIR}/src/Tracking/OneEuroFilter.cpp
+    ${ROOT_DIR}/src/Tracking/SpaceTransforms.cpp
+    ${ROOT_DIR}/src/Osc/OscWriter.cpp
+    ${ROOT_DIR}/src/Osc/VmcRetarget.cpp
+    ${ROOT_DIR}/src/Face/FaceHead.cpp
+    ${ROOT_DIR}/src/Face/FaceTypes.cpp
+    ${ROOT_DIR}/src/Face/WebcamBlink.cpp
+    ${ROOT_DIR}/src/Face/WebcamFace.cpp
+    ${ROOT_DIR}/src/Face/WholeBodyFaceRatios.cpp
+    ${ROOT_DIR}/src/FaceExpr/ExprInputTable.cpp
+    ${ROOT_DIR}/src/FaceExpr/ExprParameter.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceAutoProfile.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprCompiler.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprEvaluator.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprFunctions.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprInputs.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprLexer.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprParser.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceProfile.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceProfileBinding.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceProfileRunner.cpp
+    ${ROOT_DIR}/src/Audio/AudioTypes.cpp
+    ${ROOT_DIR}/src/Audio/LipSyncProfile.cpp
+    ${ROOT_DIR}/src/Audio/LoudnessBackend.cpp
+    ${ROOT_DIR}/src/Audio/MfccBackend.cpp
+    ${ROOT_DIR}/src/Audio/MfccFeatures.cpp
+    ${ROOT_DIR}/src/Audio/MouthChain.cpp
+    ${ROOT_DIR}/src/Audio/MouthFilter.cpp
+    ${ROOT_DIR}/src/Audio/MouthWindow.cpp
+    ${ROOT_DIR}/src/Audio/VisemeTable.cpp
+    ${ROOT_DIR}/src/Audio/VisemeTypes.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarJson.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarRetarget.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarRetargetMath.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarRig.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarSkeleton.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarTypes.cpp
+    ${ROOT_DIR}/src/Avatar/FrontCameraRetarget.cpp
+    ${ROOT_DIR}/src/Avatar/LossStage.cpp
+    ${ROOT_DIR}/src/Avatar/RetargetChains.cpp
+    ${ROOT_DIR}/src/Avatar/RetargetStage.cpp
+    ${ROOT_DIR}/src/Avatar/SourcePoseInputs.cpp
+    ${ROOT_DIR}/src/Avatar/VrmLoader.cpp
+)
+# The shared sets the core compiles. The app compiles the rest.
+set(CORE_MIKAN_COMMON_SRC
     ${MIKAN_COMMON_UTILITY_SOURCES}
     ${MIKAN_COMMON_COREAPP_SOURCES}
     ${MIKAN_COMMON_MATH_SOURCES}
-    ${MIKAN_COMMON_APP_SOURCES}
     ${MIKAN_COMMON_OPENCV_SOURCES}
+    ${MIKAN_COMMON_ONNX_SOURCES}
+)
+# What stays with the app of the folders the core draws on
+foreach(appSources APP_SRC VISION_SRC TRACKING_SRC OSC_SRC FACE_SRC FACEEXPR_SRC AUDIO_SRC AVATAR_SRC)
+    list(REMOVE_ITEM ${appSources} ${CORE_SRC})
+endforeach()
+
+set(MIKAN_COMMON_SRC
+    ${MIKAN_COMMON_APP_SOURCES}
     ${MIKAN_COMMON_CALIBRATION_SOURCES}
     ${MIKAN_COMMON_VIDEO_SOURCES}
-    ${MIKAN_COMMON_ONNX_SOURCES}
 )
 # The capture backend: Media Foundation on Windows, V4L2 on Linux
 if(WIN32)
@@ -315,6 +394,57 @@ if(WIN32)
 else()
     list(APPEND MIKAN_COMMON_SRC ${MIKAN_COMMON_V4L2VIDEO_SOURCES})
     set(MIKAN_COMMON_CAPTURE_INCLUDE_DIR ${MIKAN_COMMON_V4L2VIDEO_INCLUDE_DIR})
+endif()
+
+add_library(MikanTrackCore STATIC ${CORE_SRC} ${CORE_MIKAN_COMMON_SRC} ${TRACY_SOURCES})
+target_include_directories(MikanTrackCore PUBLIC
+    ${ROOT_DIR}/src
+    ${ROOT_DIR}/src/App
+    ${ROOT_DIR}/src/Utility
+    ${ROOT_DIR}/src/Math
+    ${MIKAN_COMMON_UTILITY_INCLUDE_DIR}
+    ${MIKAN_COMMON_COREAPP_INCLUDE_DIR}
+    ${MIKAN_COMMON_MATH_INCLUDE_DIR}
+    ${MIKAN_COMMON_OPENCV_INCLUDE_DIR}
+    ${MIKAN_COMMON_ONNX_INCLUDE_DIR}
+    ${ROOT_DIR}/src/Vision
+    ${ROOT_DIR}/src/Tracking
+    ${ROOT_DIR}/src/Osc
+    ${ROOT_DIR}/src/Face
+    ${ROOT_DIR}/src/FaceExpr
+    ${ROOT_DIR}/src/Audio
+    ${ROOT_DIR}/src/Avatar
+    ${OpenCV_INCLUDE_DIRS}
+    ${GLM_INCLUDE_DIR}
+    ${NLOHMANN_JSON_INCLUDE_DIR}
+    ${CGLTF_INCLUDE_DIR}
+)
+# The session wrapper is the one file that names the inference runtime
+target_include_directories(MikanTrackCore PRIVATE ${ONNXRUNTIME_INCLUDE_DIR})
+target_link_libraries(MikanTrackCore PUBLIC
+    ${OpenCV_LIBS}
+    ${ONNXRUNTIME_LIBRARIES}
+    # The shared utility set (SHA-256 of the loaded avatar file)
+    ${MIKAN_COMMON_UTILITY_LIBS}
+    # The shared GPU execution provider (DXGI names the DirectML adapter)
+    ${MIKAN_COMMON_ONNX_LIBS}
+)
+# The two folder names the shared PathUtils leaves to the application: the
+# projects folder under Documents and the font folder under resources
+target_compile_definitions(MikanTrackCore PUBLIC
+    MIKAN_PROJECTS_FOLDER_NAME="MikanTrack"
+    MIKAN_FONT_FOLDER_NAME="fonts")
+# MIKAN_TRACY is the definition the shared profiler macros test
+if(MIKANTRACK_TRACY)
+    target_compile_definitions(MikanTrackCore PUBLIC
+        MIKAN_TRACY TRACY_ENABLE TRACY_ON_DEMAND TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST
+        TRACY_DATA_PORT=${MIKANTRACK_TRACY_PORT})
+    target_include_directories(MikanTrackCore PUBLIC ${TRACY_DIR})
+    if(WIN32)
+        target_link_libraries(MikanTrackCore PUBLIC dbghelp)
+    else()
+        target_link_libraries(MikanTrackCore PUBLIC ${CMAKE_DL_LIBS} Threads::Threads)
+    endif()
 endif()
 
 # WIN32 makes the Windows exe a GUI subsystem program, with no console window attached
@@ -351,7 +481,6 @@ add_executable(MikanTrack ${MIKANTRACK_EXE_KIND}
     ${IMPLOT_SOURCES}
     ${IMGUIZMO_SOURCES}
     ${TINYFD_SOURCES}
-    ${TRACY_SOURCES}
 )
 
 source_group(TREE ${ROOT_DIR}/src PREFIX "src" FILES
@@ -412,15 +541,10 @@ target_include_directories(MikanTrack PRIVATE
 )
 
 target_link_libraries(MikanTrack PRIVATE
+    MikanTrackCore
     ${SDL2_LIBRARIES}
     ${GLEW_LIBRARIES}
-    ${OpenCV_LIBS}
-    ${ONNXRUNTIME_LIBRARIES}
     ${OPENGL_LIBRARIES}
-    # The shared utility set (SHA-256 of the loaded avatar file)
-    ${MIKAN_COMMON_UTILITY_LIBS}
-    # The shared GPU execution provider (DXGI names the DirectML adapter)
-    ${MIKAN_COMMON_ONNX_LIBS}
 )
 
 if(WIN32)
@@ -457,25 +581,6 @@ endif()
 
 # ImGui GL loader: use GLEW (already linked) instead of the built-in loader
 target_compile_definitions(MikanTrack PRIVATE IMGUI_IMPL_OPENGL_LOADER_GLEW GLEW_NO_GLU)
-
-# The two folder names the shared PathUtils leaves to the application: the
-# projects folder under Documents and the font folder under resources
-target_compile_definitions(MikanTrack PRIVATE
-    MIKAN_PROJECTS_FOLDER_NAME="MikanTrack"
-    MIKAN_FONT_FOLDER_NAME="fonts")
-
-# MIKAN_TRACY is the definition the shared profiler macros test
-if(MIKANTRACK_TRACY)
-    target_compile_definitions(MikanTrack PRIVATE
-        MIKAN_TRACY TRACY_ENABLE TRACY_ON_DEMAND TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST
-        TRACY_DATA_PORT=${MIKANTRACK_TRACY_PORT})
-    target_include_directories(MikanTrack PRIVATE ${TRACY_DIR})
-    if(WIN32)
-        target_link_libraries(MikanTrack PRIVATE dbghelp)
-    else()
-        target_link_libraries(MikanTrack PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
-    endif()
-endif()
 
 if(MIKANTRACK_OVRLIPSYNC)
     target_compile_definitions(MikanTrack PRIVATE MIKANTRACK_OVRLIPSYNC)

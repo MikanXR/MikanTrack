@@ -110,19 +110,15 @@ void PalmDetector::detect(const cv::Mat& bgrFrame, std::vector<PalmDetection>& o
 	m_rgbMat.convertTo(inputMat, CV_32FC3, 1.0 / 255.0);
 
 	const std::array<int64_t, 4> inputShape= {1, kPalmInputSize, kPalmInputSize, 3};
-	Ort::Value inputTensor= Ort::Value::CreateTensor<float>(
-		OnnxSession::getCpuMemoryInfo(),
-		m_inputBuffer.data(), m_inputBuffer.size(),
-		inputShape.data(), inputShape.size());
-
-	std::vector<Ort::Value> outputs= m_session.run(&inputTensor, 1);
+	const std::vector<OnnxOutput>& outputs=
+		m_session.run(m_inputBuffer.data(), m_inputBuffer.size(), inputShape.data(), inputShape.size());
 
 	// -- Postprocess (mp_palmdet.py::_postprocess) --
-	const float* boxData= outputs[m_boxOutputIndex].GetTensorData<float>();
-	const float* scoreData= outputs[m_scoreOutputIndex].GetTensorData<float>();
+	const float* boxData= outputs[m_boxOutputIndex].data;
+	const float* scoreData= outputs[m_scoreOutputIndex].data;
 	const size_t anchorCount= std::min(
 		m_anchors.size(),
-		(size_t)outputs[m_scoreOutputIndex].GetTensorTypeAndShapeInfo().GetShape()[1]);
+		(size_t)outputs[m_scoreOutputIndex].shape[1]);
 
 	const float scale= (float)std::max(frameWidth, frameHeight);
 	const float invInputSize= 1.f / (float)kPalmInputSize;

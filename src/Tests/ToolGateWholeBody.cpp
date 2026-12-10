@@ -952,11 +952,9 @@ struct MediaPipeFaceCandidate
 		rgbMat.convertTo(inputMat, CV_32FC3, 1.0 / 255.0);
 
 		const std::array<int64_t, 4> inputShape= {1, kInputSize, kInputSize, 3};
-		Ort::Value inputTensor= Ort::Value::CreateTensor<float>(OnnxSession::getCpuMemoryInfo(), inputBuffer.data(),
-																inputBuffer.size(), inputShape.data(),
-																inputShape.size());
-		std::vector<Ort::Value> outputs= mesh.run(&inputTensor, 1);
-		const float* landmarks= outputs[landmarkOutput].GetTensorData<float>();
+		const std::vector<OnnxOutput>& outputs=
+			mesh.run(inputBuffer.data(), inputBuffer.size(), inputShape.data(), inputShape.size());
+		const float* landmarks= outputs[landmarkOutput].data;
 
 		// Crop px back to frame px
 		auto point= [&](int index) {
@@ -995,11 +993,9 @@ struct MediaPipeFaceCandidate
 			subsetBuffer[(size_t)index * 2 + 1]= px.y;
 		}
 		const std::array<int64_t, 3> subsetShape= {1, kSubsetCount, 2};
-		Ort::Value subsetTensor= Ort::Value::CreateTensor<float>(OnnxSession::getCpuMemoryInfo(), subsetBuffer.data(),
-																 subsetBuffer.size(), subsetShape.data(),
-																 subsetShape.size());
-		std::vector<Ort::Value> scores= blendshapes.run(&subsetTensor, 1);
-		const float* blend= scores[0].GetTensorData<float>();
+		const std::vector<OnnxOutput>& scores=
+			blendshapes.run(subsetBuffer.data(), subsetBuffer.size(), subsetShape.data(), subsetShape.size());
+		const float* blend= scores[0].data;
 		outSignals[1][0]= 1.f - blend[kEyeBlinkLeft];
 		outSignals[1][1]= 1.f - blend[kEyeBlinkRight];
 		return true;
