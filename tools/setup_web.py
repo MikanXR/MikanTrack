@@ -143,6 +143,9 @@ def setup_onnxruntime_web():
             if member.isfile() and wanted and Path(member.name).parent.name in ("dist", "package"):
                 (ORT_WEB / name).write_bytes(package.extractfile(member).read())
     archive.unlink()
+    # The npm package carries no license text
+    urllib.request.urlretrieve("https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE",
+                               ORT_WEB / "LICENSE")
     version_file.write_text(ORT_WEB_VERSION)
 
 

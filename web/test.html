@@ -16,6 +16,7 @@
 <div>
 	<button id="start">Start camera</button>
 	<button id="neutral" disabled>Capture neutral</button>
+	<button id="microphone" disabled>Start microphone</button>
 	<label>Avatar (.vrm) <input id="avatar" type="file" accept=".vrm" disabled></label>
 	<label>Field of view <input id="fov" type="number" value="78" min="30" max="150" style="width: 5em"></label>
 </div>
@@ -45,6 +46,8 @@ function drawLandmarks(text) {
 }
 
 function onDatagrams(packets, info) {
+	// For a script that drives this page and reads the stream
+	window.mikanTrackLastPackets = packets;
 	frames++;
 	datagrams += packets.length;
 	bytes += packets.reduce((sum, packet) => sum + packet.length, 0);
@@ -80,6 +83,7 @@ document.getElementById('start').onclick = async (event) => {
 		});
 		tracker.start(video);
 		document.getElementById('neutral').disabled = false;
+		document.getElementById('microphone').disabled = false;
 		document.getElementById('avatar').disabled = false;
 	} catch (error) {
 		stats.textContent = String(error);
@@ -90,6 +94,12 @@ document.getElementById('start').onclick = async (event) => {
 document.getElementById('neutral').onclick = async () => {
 	const ok = await tracker.captureNeutral();
 	console.log('neutral capture', ok);
+};
+
+document.getElementById('microphone').onclick = async (event) => {
+	event.target.disabled = true;
+	await tracker.startMicrophone();
+	console.log('microphone started');
 };
 
 document.getElementById('avatar').onchange = async (event) => {

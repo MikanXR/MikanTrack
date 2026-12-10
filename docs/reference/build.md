@@ -201,9 +201,13 @@ Configured with Emscripten's toolchain, the same `CMakeLists.txt` builds two tar
 
 - `deps-web/emsdk`: the Emscripten SDK at 5.0.6
 - `deps-web/opencv`: OpenCV 4.10.0's `core`, `imgproc` and `calib3d` (with `flann` and `features2d`, which `calib3d` needs) as static libraries, with no image codecs and no parallel framework
-- `deps-web/onnxruntime-web`: the module and WebAssembly files of onnxruntime-web 1.31.1 from the npm registry
+- `deps-web/onnxruntime-web`: the module and WebAssembly files of onnxruntime-web 1.31.1 from the npm registry, and its license text
 
-`web/` holds the scripts that run the module in a page: `mikantrack.mjs` (the page's loader), `tracker-worker.mjs`, `inference-worker.mjs`, `test.html` and `parity.html`.
+`tools/web_models.py` adds `deps-web/models`: RTMW-m as OpenMMLab exports it (`rtmw_m_256.onnx`, 123 MB) and its half-precision conversion (`rtmw_m_256_fp16.onnx`, 61.5 MB), the model a release ships. The conversion keeps the inputs and outputs as 32-bit floats and is checked against the original on random inputs.
+
+`web/` holds the scripts that run the module in a page: `mikantrack.mjs` (the page's loader), `tracker-worker.mjs`, `inference-worker.mjs`, `audio-worklet.js`, `test.html` and `parity.html`, and `NOTICE.md`, the third-party notice a release carries.
+
+A web release is a folder a page serves as it is, and its zip: the scripts, the module, onnxruntime-web's module and the one WebAssembly build it loads, the three small models and the half-precision whole-body model, the license texts, and a `manifest.json` with the tag, the source commit and each file's size and SHA-256. `tools/package_web.py` assembles it from an allowlist and prints the zip's SHA-256, which a consumer pins beside the tag. Web releases are tagged `web-<n>`, apart from the app's `v<version>` tags.
 
 The executable target is `MikanTrack`, with the `WIN32` keyword on Windows. `WIN32` means a GUI subsystem with no console window attached, so the logger writes to `.log` files next to the exe rather than stdout being visible interactively (console output still appears when the exe is launched from a terminal). ImGui's `.cpp` files are listed directly in the target's sources and compiled into the exe; there is no separate ImGui static library.
 

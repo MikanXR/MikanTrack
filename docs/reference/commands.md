@@ -110,7 +110,19 @@ Builds `build-web/mikantrack_web.mjs` and `.wasm`.
 python tools/web_serve.py --models <folder holding rtmw_m_256_fp16.onnx>
 ```
 
-Serves `web/`, the module from `build-web/`, onnxruntime-web and the models on `http://127.0.0.1:8817/`, cross-origin isolated. `test.html` (the default page) tracks a webcam and shows the landmarks, the frame rate, the tracker's time per frame and the datagram rate. `--models` may repeat, and `models/` is searched last.
+Serves `web/`, the module from `build-web/`, onnxruntime-web and the models on `http://127.0.0.1:8817/`, cross-origin isolated. `test.html` (the default page) tracks a webcam and shows the landmarks, the frame rate, the tracker's time per frame and the datagram rate, and drives the mouth from the microphone. `--models` may repeat, then `deps-web/models/` and `models/` are searched. `--release <folder>` serves a release folder alone, as a host would.
+
+```
+python tools/web_models.py
+```
+
+Downloads RTMW-m and writes its half-precision conversion, both into `deps-web/models/`. Needs the `onnx`, `onnxconverter-common`, `onnxruntime` and `numpy` packages.
+
+```
+python tools/package_web.py --tag web-1
+```
+
+Writes the release folder `dist/MikanTrackWeb_web-1/` and its zip, and prints the zip's SHA-256.
 
 The parity check runs a take's raw frames through the browser tracker and compares its datagrams with the desktop build's:
 
@@ -119,7 +131,16 @@ build/RelWithDebInfo/MikanTrack.exe --front-camera-datagrams <recording.jsonl> n
 python tools/web_serve.py --models <folder> --take <recording.jsonl> --reference native.bin --out web.bin
 ```
 
-Then open `http://127.0.0.1:8817/parity.html?model=rtmw_m_256.onnx` in a browser with WebGPU. `gpu=0` keeps every model on the WASM provider and `limit=<frames>` stops early. The page's title turns to `done` when `web.bin` is written. The two files hold the same frames in the same layout. They are compared bone by bone, not byte by byte: the two builds run the models on different providers, and a hand found a frame earlier on one side shows as a short run of frames that differ.
+Then open `http://127.0.0.1:8817/parity.html?model=rtmw_m_256.onnx` in a browser with WebGPU. `gpu=0` keeps every model on the WASM provider and `limit=<frames>` stops early. The page's title turns to `done` when `web.bin` is written. The mouth has its own check, against `--replay-audio` under the loudness model on a recording with an audio sidecar:
+
+```
+build/RelWithDebInfo/MikanTrack.exe --replay-audio <recording.jsonl> native.json --model loudness
+python tools/web_serve.py --audio <recording.jsonl> --audio-reference native.json --audio-out web.json
+```
+
+Then open `http://127.0.0.1:8817/parity.html?audio=1`. `web.json` holds every mouth frame of the clip. The `replayed` rows of `native.json` are the frames the live stage released, so they appear in `web.json` in order with gaps between them.
+
+The two datagram files hold the same frames in the same layout. They are compared bone by bone, not byte by byte: the two builds run the models on different providers, and a hand found a frame earlier on one side shows as a short run of frames that differ.
 
 ## Package a release
 

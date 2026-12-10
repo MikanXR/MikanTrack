@@ -13,12 +13,39 @@
 // its project, avatar and rig, its frame list, and each frame's decoded pixels.
 //
 //   parity.html?model=<whole-body model file>&gpu=0|1&limit=<frames>
+//
+// With audio=1 it runs a recording's audio through the mouth instead, for a
+// comparison against --replay-audio's frames under the loudness model.
+// tools/web_serve.py --audio serves the clip.
 import { createMikanTrack } from './mikantrack.mjs';
 
 const log = (text) => { document.getElementById('log').textContent = text; };
 const query = new URLSearchParams(location.search);
 
-try {
+// The clip the way the offline replay feeds it: the silence that puts it on
+// the live hop grid, then the samples in blocks
+async function runAudio() {
+	const clip = await (await fetch('/audio/info.json')).json();
+	const samples = new Float32Array(await (await fetch('/audio/samples')).arrayBuffer());
+	const tracker = await createMikanTrack({ configJson: clip.configJson, bodyModel: query.get('model') ?? 'rtmw_m_256.onnx' });
+	const rows = [];
+	const push = async (block) => {
+		const frames = await tracker.pushAudio(block);
+		const width = 1 + 15;
+		for (let offset = 0; offset < frames.length; offset += width)
+			rows.push(Array.from(frames.subarray(offset + 1, offset + width), (weight) => Math.round(weight * 10000) / 10000));
+	};
+	if (clip.padSamples > 0)
+		await push(new Float32Array(clip.padSamples));
+	const blockSamples = 512;
+	for (let offset = 0; offset < samples.length; offset += blockSamples)
+		await push(samples.slice(offset, offset + blockSamples));
+	await fetch('/audio/result', { method: 'POST', body: JSON.stringify({ frames: rows }) });
+	log(`done ${rows.length} mouth frames`);
+	document.title = 'done';
+}
+
+async function runTake() {
 	const take = await (await fetch('/take/info.json')).json();
 	const bodyModel = query.get('model') ?? 'rtmw_m_256.onnx';
 	const frames = take.frames.slice(0, Number(query.get('limit') ?? take.frames.length));
@@ -61,6 +88,13 @@ try {
 	await fetch('/take/summary', { method: 'POST', body: JSON.stringify(summary) });
 	log('done ' + JSON.stringify(summary));
 	document.title = 'done';
+}
+
+try {
+	if (query.get('audio') === '1')
+		await runAudio();
+	else
+		await runTake();
 } catch (error) {
 	log('failed: ' + (error?.stack ?? error));
 	document.title = 'failed';

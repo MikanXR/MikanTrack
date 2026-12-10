@@ -16,6 +16,8 @@
 #include "CameraMath.h"
 #include "FrontCameraTracker.h"
 #include "Logger.h"
+#include "LoudnessBackend.h"
+#include "MouthChain.h"
 #include "VrmLoader.h"
 
 // The tracker module's interface to the worker script that hosts it: one
@@ -31,6 +33,31 @@ std::unique_ptr<FrontCameraTracker> s_tracker;
 std::vector<std::vector<uint8_t>> s_packets;
 cv::Mat s_bgrFrame;
 std::string s_landmarkText;
+
+// The mouth: the microphone's samples through the chain the desktop's audio
+// stage runs, with the loudness model, and its frames paced out to the
+// video frames
+MouthChain s_mouthChain;
+LoudnessBackend s_mouthBackend;
+MouthPacer s_mouthPacer;
+bool s_bMouthActive= false;
+VisemeWeights s_visemes{};
+std::vector<MouthChainFrame> s_mouthFrames;
+std::vector<MouthChainRun> s_mouthRuns;
+std::vector<float> s_mouthFrameValues;
+
+void resetMouth(const AudioConfig& audio)
+{
+	MouthChainConfig chainConfig;
+	chainConfig.gainDb= audio.gainDb;
+	chainConfig.gateDbfs= audio.gateDbfs;
+	chainConfig.filter.minCutoffHz= smoothingCutoffHz(audio.smoothingMs[(size_t)eMouthModel::Loudness]);
+	s_mouthChain.configure(chainConfig);
+	s_mouthBackend.reset();
+	s_mouthPacer.configure();
+	s_bMouthActive= false;
+	s_visemes= VisemeWeights{};
+}
 
 void initLog()
 {
@@ -91,6 +118,7 @@ EMSCRIPTEN_KEEPALIVE int mikanTrackCreate(const char* configJson, int frameWidth
 	if (!tracker->startup(config, modelDir != nullptr ? modelDir : "", bodyModelFile != nullptr ? bodyModelFile : ""))
 		return 0;
 	s_tracker= std::move(tracker);
+	resetMouth(s_tracker->getConfig().audio);
 	return 1;
 }
 
@@ -150,6 +178,12 @@ EMSCRIPTEN_KEEPALIVE int mikanTrackPushFrame(const uint8_t* rgba, int width, int
 		return 0;
 	const cv::Mat rgbaFrame(height, width, CV_8UC4, const_cast<uint8_t*>(rgba));
 	cv::cvtColor(rgbaFrame, s_bgrFrame, cv::COLOR_RGBA2BGR);
+
+	// The mouth frame due at this frame's time, held until the next is due
+	MouthChainFrame mouthFrame;
+	if (s_bMouthActive && s_mouthPacer.poll(timestampMs, mouthFrame))
+		s_visemes= mouthFrame.frame.weights;
+	s_tracker->setVisemes(s_bMouthActive ? &s_visemes : nullptr);
 	s_tracker->processFrame(s_bgrFrame, timestampMs, s_packets);
 	return (int)s_packets.size();
 }
@@ -162,6 +196,56 @@ EMSCRIPTEN_KEEPALIVE const uint8_t* mikanTrackPacketData(int packetIndex)
 EMSCRIPTEN_KEEPALIVE int mikanTrackPacketSize(int packetIndex)
 {
 	return packetIndex >= 0 && packetIndex < (int)s_packets.size() ? (int)s_packets[(size_t)packetIndex].size() : 0;
+}
+
+// Microphone samples, mono at 16 kHz, in the order captured. The first call
+// starts the mouth: from then on each frame carries the visemes of the mouth
+// frame due at its time. Returns the count of mouth frames the samples made
+// due, which mikanTrackAudioFrames holds.
+EMSCRIPTEN_KEEPALIVE int mikanTrackPushAudio(const float* samples, int sampleCount)
+{
+	if (s_tracker == nullptr || samples == nullptr || sampleCount <= 0)
+		return 0;
+	s_bMouthActive= true;
+	s_mouthFrames.clear();
+	s_mouthRuns.clear();
+	s_mouthChain.push(samples, (size_t)sampleCount, &s_mouthBackend, s_mouthFrames, s_mouthRuns);
+	for (const MouthChainFrame& frame : s_mouthFrames)
+		s_mouthPacer.push(frame);
+	return (int)s_mouthFrames.size();
+}
+
+// The mouth frames of the last mikanTrackPushAudio: per frame its index in
+// the stream, then its viseme weights in eViseme order
+EMSCRIPTEN_KEEPALIVE const float* mikanTrackAudioFrames()
+{
+	s_mouthFrameValues.clear();
+	for (const MouthChainFrame& frame : s_mouthFrames)
+	{
+		s_mouthFrameValues.push_back((float)frame.frameIndex);
+		s_mouthFrameValues.insert(s_mouthFrameValues.end(), frame.frame.weights.begin(), frame.frame.weights.end());
+	}
+	return s_mouthFrameValues.data();
+}
+
+EMSCRIPTEN_KEEPALIVE int mikanTrackVisemeCount()
+{
+	return VISEME_COUNT;
+}
+
+// The microphone's gain and the level under which the mouth is neutral
+EMSCRIPTEN_KEEPALIVE void mikanTrackSetAudioLevels(float gainDb, float gateDbfs)
+{
+	s_mouthChain.setGainDb(gainDb);
+	s_mouthChain.setGateDbfs(gateDbfs);
+}
+
+// The microphone has stopped: the frames that follow carry no visemes, and
+// the next samples start a new stream
+EMSCRIPTEN_KEEPALIVE void mikanTrackStopAudio()
+{
+	if (s_tracker != nullptr)
+		resetMouth(s_tracker->getConfig().audio);
 }
 
 // Takes the last frames as the project's neutral. Returns 1 when a torso

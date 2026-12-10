@@ -4,6 +4,7 @@
 //   const tracker = await createMikanTrack({ width: 640, height: 480, onDatagrams });
 //   await tracker.setAvatar(vrmArrayBuffer);
 //   tracker.start(videoElement);
+//   await tracker.startMicrophone();
 //
 // The page must be cross-origin isolated: the tracker module's memory is
 // shared with the inference worker.
@@ -99,6 +100,9 @@ export async function createMikanTrack(options = {}) {
 	}
 
 	let nextFrameId = 0;
+	let nextAudioId = 0;
+	let audioContext = null;
+	let audioStream = null;
 	let busy = false;
 	let running = false;
 
@@ -159,8 +163,50 @@ export async function createMikanTrack(options = {}) {
 			running = false;
 		},
 
+		// Opens the microphone (or takes a MediaStream with an audio track)
+		// and drives the mouth from it. The samples go from an audio worklet
+		// straight to the tracker worker. No audio leaves the page.
+		async startMicrophone(stream = null) {
+			audioStream = stream ?? await navigator.mediaDevices.getUserMedia({
+				audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+			});
+			audioContext = new AudioContext({ sampleRate: 16000 });
+			await audioContext.audioWorklet.addModule(new URL('audio-worklet.js', baseUrl));
+			const node = new AudioWorkletNode(audioContext, 'mikantrack-microphone', {
+				numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit',
+			});
+			const audioChannel = new MessageChannel();
+			node.port.postMessage({ port: audioChannel.port1 }, [audioChannel.port1]);
+			tracker.postMessage({ type: 'audioPort', port: audioChannel.port2 }, [audioChannel.port2]);
+			audioContext.createMediaStreamSource(audioStream).connect(node);
+			await audioContext.resume();
+		},
+
+		async stopMicrophone() {
+			await audioContext?.close();
+			audioContext = null;
+			audioStream?.getTracks().forEach((track) => track.stop());
+			audioStream = null;
+			tracker.postMessage({ type: 'audioStop' });
+		},
+
+		setAudioLevels(gainDb, gateDbfs) {
+			tracker.postMessage({ type: 'audioLevels', gainDb, gateDbfs });
+		},
+
+		// Mono samples at 16 kHz, as a Float32Array, in place of a
+		// microphone. Resolves with the mouth frames they made due: per frame
+		// its stream index, then its viseme weights.
+		async pushAudio(samples) {
+			const reply = expect(tracker, 'mouthFrames');
+			tracker.postMessage({ type: 'audio', samples, id: nextAudioId++ });
+			return (await reply).frames;
+		},
+
 		dispose() {
 			running = false;
+			audioContext?.close();
+			audioStream?.getTracks().forEach((track) => track.stop());
 			inference.terminate();
 			tracker.terminate();
 		},

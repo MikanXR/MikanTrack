@@ -11,9 +11,14 @@
 //   { type: 'frame', id, timestampMs, image }  image: a VideoFrame or an ImageBitmap
 //   { type: 'frame', id, timestampMs, rgba, width, height }  raw RGBA rows, top row first
 //   { type: 'neutral' }
+//   { type: 'audioPort', port }                port delivers { type: 'audio', samples } from the microphone's worklet
+//   { type: 'audio', samples, id }             mono samples at 16 kHz. With an id, answered with the mouth frames.
+//   { type: 'audioLevels', gainDb, gateDbfs }
+//   { type: 'audioStop' }
 // Messages to the page:
 //   { type: 'ready' } { type: 'created', ok } { type: 'avatar', ok } { type: 'neutral', ok }
 //   { type: 'datagrams', id, packets, solved, landmarks, trackMs }
+//   { type: 'mouthFrames', id, frames }        per frame its stream index, then its viseme weights
 //   { type: 'error', message }
 
 let Module = null;
@@ -21,6 +26,8 @@ let canvas = null;
 let context = null;
 let framePtr = 0;
 let frameCapacity = 0;
+let audioPtr = 0;
+let audioCapacity = 0;
 
 // The memory's buffer changes when the module grows it, so every view is
 // made at the moment of use
@@ -76,6 +83,23 @@ function pushFrame(message) {
 	}, packets.map((packet) => packet.buffer));
 }
 
+function pushAudio(message) {
+	const samples = message.samples;
+	if (samples.length > audioCapacity) {
+		if (audioPtr !== 0)
+			Module._free(audioPtr);
+		audioPtr = Module._malloc(samples.length * 4);
+		audioCapacity = samples.length;
+	}
+	new Float32Array(Module.wasmMemory.buffer, audioPtr, samples.length).set(samples);
+	const frameCount = Module._mikanTrackPushAudio(audioPtr, samples.length);
+	if (message.id === undefined)
+		return;
+	const valueCount = frameCount * (1 + Module._mikanTrackVisemeCount());
+	const frames = new Float32Array(Module.wasmMemory.buffer, Module._mikanTrackAudioFrames(), valueCount).slice();
+	self.postMessage({ type: 'mouthFrames', id: message.id, frames }, [frames.buffer]);
+}
+
 function setAvatar(message) {
 	if (message.bytes === null)
 		return Module._mikanTrackSetAvatar(0, 0, 0) !== 0;
@@ -108,6 +132,17 @@ self.onmessage = async (event) => {
 			self.postMessage({ type: 'avatar', ok: setAvatar(message) });
 		} else if (message.type === 'frame') {
 			pushFrame(message);
+		} else if (message.type === 'audioPort') {
+			message.port.onmessage = (portEvent) => {
+				if (Module !== null && portEvent.data?.type === 'audio')
+					pushAudio(portEvent.data);
+			};
+		} else if (message.type === 'audio') {
+			pushAudio(message);
+		} else if (message.type === 'audioLevels') {
+			Module._mikanTrackSetAudioLevels(message.gainDb, message.gateDbfs);
+		} else if (message.type === 'audioStop') {
+			Module._mikanTrackStopAudio();
 		} else if (message.type === 'neutral') {
 			self.postMessage({ type: 'neutral', ok: Module._mikanTrackCaptureNeutral() !== 0 });
 		}
