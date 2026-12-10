@@ -1,6 +1,6 @@
 # MikanTrack web module: third-party code and models
 
-This folder is the MikanTrack tracker built for a browser (https://github.com/MikanXR/MikanTrack). It carries the following third-party code and models.
+This folder is the MikanTrack tracker built for a browser (https://github.com/MikanXR/MikanTrack). MikanTrack's own code is under the MIT license, in `LICENSE`. The folder carries the following third-party code and models.
 
 ## Compiled into `mikantrack_web.wasm`
 

@@ -15,7 +15,8 @@ serves, same-origin and cross-origin isolated:
                           loads, from deps-web/onnxruntime-web
   models/                 the three small models from models/ and the half-precision
                           whole-body model from deps-web/models (tools/web_models.py)
-  licenses/, NOTICE.md    the license texts and web/NOTICE.md
+  LICENSE                 MikanTrack's own license
+  licenses/, NOTICE.md    the third-party license texts and web/NOTICE.md
   manifest.json           the tag, the source commit, and each file's size and SHA-256
 
 The contents are an allowlist. A file that is missing stops the script.
@@ -86,6 +87,7 @@ def main():
         copy_into(stage, ROOT / "models" / file_name, f"models/{file_name}")
     copy_into(stage, DEPS / "models" / BODY_MODEL, f"models/{BODY_MODEL}")
 
+    copy_into(stage, ROOT / "LICENSE", "LICENSE")
     copy_into(stage, ROOT / "web" / "NOTICE.md", "NOTICE.md")
     copy_into(stage, DEPS / "opencv-src" / "LICENSE", "licenses/opencv/LICENSE")
     for text in sorted((DEPS / "opencv" / "share" / "licenses" / "opencv4").glob("*")):
