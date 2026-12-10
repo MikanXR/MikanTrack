@@ -300,13 +300,16 @@ file(GLOB TESTS_SRC        ${ROOT_DIR}/src/Tests/*.h        ${ROOT_DIR}/src/Test
 
 # ---------------------------------------------------------------- the tracking core
 # MikanTrackCore is the part of the tracker with no window, capture device,
-# socket or settings folder: the models and their sessions, the trackers, the
-# lift, the retarget, the face and mouth stages, and the stream's encoding.
+# thread or settings folder: the models and their sessions, the trackers, the
+# lift, the retarget, the face and mouth stages, the front-camera tracker that
+# runs them on one frame, and the stream's encoding with the socket it can
+# send on.
 # The app links it, and so does any other form of the tracker. Its sources are
 # named one by one, so a file added to one of these folders joins the app
 # until it is listed here.
 set(CORE_SRC
     ${ROOT_DIR}/src/App/AppConfigMapping.cpp
+    ${ROOT_DIR}/src/App/FrontCameraTracker.cpp
     ${ROOT_DIR}/src/Vision/BodyHandHints.cpp
     ${ROOT_DIR}/src/Vision/BodyPoseTracker.cpp
     ${ROOT_DIR}/src/Vision/HandLandmarkModel.cpp
@@ -327,7 +330,9 @@ set(CORE_SRC
     ${ROOT_DIR}/src/Tracking/LandmarkTo3D.cpp
     ${ROOT_DIR}/src/Tracking/OneEuroFilter.cpp
     ${ROOT_DIR}/src/Tracking/SpaceTransforms.cpp
+    ${ROOT_DIR}/src/Osc/OscStreamer.cpp
     ${ROOT_DIR}/src/Osc/OscWriter.cpp
+    ${ROOT_DIR}/src/Osc/UdpSocket.cpp
     ${ROOT_DIR}/src/Osc/VmcRetarget.cpp
     ${ROOT_DIR}/src/Face/FaceHead.cpp
     ${ROOT_DIR}/src/Face/FaceTypes.cpp
@@ -429,6 +434,10 @@ target_link_libraries(MikanTrackCore PUBLIC
     # The shared GPU execution provider (DXGI names the DirectML adapter)
     ${MIKAN_COMMON_ONNX_LIBS}
 )
+if(WIN32)
+    # The stream's socket
+    target_link_libraries(MikanTrackCore PUBLIC ws2_32)
+endif()
 # The two folder names the shared PathUtils leaves to the application: the
 # projects folder under Documents and the font folder under resources
 target_compile_definitions(MikanTrackCore PUBLIC

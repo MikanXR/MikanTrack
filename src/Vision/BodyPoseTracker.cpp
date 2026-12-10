@@ -85,10 +85,12 @@ bool BodyPoseTracker::load(const std::string& modelDir, const std::string& prefe
 {
 	setConfig(config);
 
-	const char* landmarkModelFile=
-		config.backend == eBodyPoseBackend::Rtmw3dWholeBody ? "/rtmw3d_wholebody.onnx" : "/rtmpose_body.onnx";
+	const char* backendModelFile=
+		config.backend == eBodyPoseBackend::Rtmw3dWholeBody ? "rtmw3d_wholebody.onnx" : "rtmpose_body.onnx";
+	const std::string landmarkModelFile=
+		config.landmarkModelFile.empty() ? std::string(backendModelFile) : config.landmarkModelFile;
 	m_bLoaded= m_detector.load(modelDir + "/person_detection.onnx", preferredEp) &&
-		m_landmarkModel.load(modelDir + landmarkModelFile, preferredEp);
+		m_landmarkModel.load(modelDir + "/" + landmarkModelFile, preferredEp);
 
 	if (!m_bLoaded)
 	{
