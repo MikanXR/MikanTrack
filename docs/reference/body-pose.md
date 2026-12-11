@@ -6,7 +6,7 @@ The opt-in per-camera body-pose stage and everything downstream of it: the ONNX 
 
 ## Models
 
-Two ONNX models per camera, loaded from `models/` (fetched by `InitialSetup_x64.bat`): the person detector (`person_detection.onnx`) and one landmark model chosen by the camera's backend setting, `rtmpose_body.onnx` or `rtmw3d_wholebody.onnx`. Load is fail-soft: `BodyPoseTracker::load` returns false when either is missing and the stage becomes a no-op.
+Two ONNX models per camera, loaded from `models/` (fetched by `InitialSetup_x64.bat`): the person detector (`person_detection.onnx`) and one landmark model chosen by the camera's backend setting, `rtmpose_body.onnx` or `rtmw3d_wholebody.onnx`. `BodyPoseTrackerConfig::landmarkModelFile` names another file in `models/` in place of the backend's own, read at load. A file named there has the backend's output layout: a 2D whole-body model of the RTMW family loads under the `Rtmw3dWholeBody` backend, since no solver reads the depth. Load is fail-soft: `BodyPoseTracker::load` returns false when either is missing and the stage becomes a no-op.
 
 ### Person detector
 

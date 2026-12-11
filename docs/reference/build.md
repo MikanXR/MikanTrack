@@ -16,7 +16,7 @@ Details:
 - CMake 3.22 or newer (`cmake_minimum_required` in the root `CMakeLists.txt`, MikanCommon's own minimum). The `Visual Studio 18 2026` generator needs CMake 4.2 or newer.
 - The root `CMakeLists.txt` branches on `WIN32` and `CMAKE_SYSTEM_NAME STREQUAL "Linux"`, refuses any other platform, and on Windows refuses a compiler other than MSVC.
 - C++20 (`CMAKE_CXX_STANDARD 20`) with `GLM_ENABLE_EXPERIMENTAL` defined globally. On Windows `/MP /W3`, with `NOMINMAX`, `_CRT_SECURE_NO_WARNINGS` and `WIN32_LEAN_AND_MEAN` defined globally. On Linux `-Wall`, without `-Werror`. The project also enables the C language, solely for `thirdparty/tinyfiledialogs/tinyfiledialogs.c`.
-- The whole project is one file: a single `CMakeLists.txt` at the repo root configuring a single target, `MikanTrack`. There is no `cmake/` subtree of included modules and no multi-target library split.
+- The whole project is one file: a single `CMakeLists.txt` at the repo root configuring two targets, the static library `MikanTrackCore` and the executable `MikanTrack` that links it. There is no `cmake/` subtree of included modules.
 
 ---
 
@@ -185,11 +185,35 @@ On Linux, `tools/GenerateProjectFiles_Linux.sh` runs `cmake -G Ninja` on `build/
 
 An existing `build/` tree keeps the value it was configured with until the generation script, or `cmake -S . -B build -DMIKANTRACK_TRACY=ON`, runs again. With the option on, `TracyClient.cpp` joins the exe's sources and the target is compiled with `MIKAN_TRACY` (the definition the shared `MikanProfiler.h` tests), `TRACY_ENABLE`, `TRACY_ON_DEMAND`, `TRACY_ONLY_LOCALHOST`, `TRACY_NO_BROADCAST` and `TRACY_DATA_PORT` at 8286 (`MIKANTRACK_TRACY_PORT`). The port is the app's own because Tracy's default, 8086, goes to whichever program on the machine took it first, and a viewer pointed there reaches that program. With it off no Tracy header is included and no Tracy code is linked: `MikanProfiler.h` and `src/Render/ProfilerGpu.h` define their macros as empty. See [debugging.md](./debugging.md) for using it.
 
-The build defines one target, `MikanTrack`, with the `WIN32` keyword on Windows. `WIN32` means a GUI subsystem with no console window attached, so the logger writes to `.log` files next to the exe rather than stdout being visible interactively (console output still appears when the exe is launched from a terminal). ImGui's `.cpp` files are listed directly in the target's sources and compiled into the exe; there is no separate ImGui static library.
+`MikanTrackCore` is the part of the tracker with no window, capture device, thread or settings folder: the models and their sessions, the trackers, the lift, the retarget, the face and mouth stages, the VRM parse, the config mappings, `FrontCameraTracker`, and the stream's encoding with the socket it can send on (so the core links `ws2_32` on Windows). It compiles MikanCommon's `UTILITY`, `COREAPP`, `MATH`, `OPENCV` and `ONNX` sets and carries OpenCV and ONNX Runtime to whatever links it. Only `OnnxSession.cpp` includes an ONNX Runtime header. Its sources are named one by one in `CORE_SRC`.
+
+### The web module
+
+Configured with Emscripten's toolchain, the same `CMakeLists.txt` builds two targets and nothing of the app: `MikanTrackCore` and `mikantrack_web`, the tracker as an ES module for a Web Worker (`mikantrack_web.mjs` and `mikantrack_web.wasm`, about 3.4 MB with OpenCV linked in). The Emscripten branch ends in a `return()` ahead of every app section.
+
+- The core swaps `src/Vision/OnnxSession.cpp` for `src/Web/OnnxSessionWeb.cpp`, which names no runtime: it reaches onnxruntime-web in the page's inference worker through the module's shared memory ([architecture.md](./architecture.md)).
+- Of MikanCommon it compiles the files that need no system library: `OSUtils`, `PathUtils`, `StringUtils`, `Logger`, and the `MATH` and `OPENCV` sets. The hash, the driver probe and the execution provider stay out.
+- `mikantrack_web` adds `src/Web/WebTracker.cpp` (the module's exported functions) and the app's `AppConfig.cpp`, for the project's JSON.
+- Every object carries `-pthread -msimd128 -fwasm-exceptions`, as OpenCV's WebAssembly build does. The thread flag is there for the shared memory, which the inference worker reads and writes. The module starts no thread.
+- The module links with `-sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=worker --no-entry`, 256 MB of memory that grows to 2 GB, and `wasmMemory` exported.
+
+`tools/setup_web.py` fills `deps-web/`, which is ignored by git and sits outside `deps/` so the desktop setup's wipe leaves it alone:
+
+- `deps-web/emsdk`: the Emscripten SDK at 5.0.6
+- `deps-web/opencv`: OpenCV 4.10.0's `core`, `imgproc` and `calib3d` (with `flann` and `features2d`, which `calib3d` needs) as static libraries, with no image codecs and no parallel framework
+- `deps-web/onnxruntime-web`: the module and WebAssembly files of onnxruntime-web 1.31.1 from the npm registry, and its license text
+
+`tools/web_models.py` adds `deps-web/models`: RTMW-m as OpenMMLab exports it (`rtmw_m_256.onnx`, 123 MB) and its half-precision conversion (`rtmw_m_256_fp16.onnx`, 61.5 MB), the model a release ships. The conversion keeps the inputs and outputs as 32-bit floats and is checked against the original on random inputs.
+
+`web/` holds the scripts that run the module in a page: `mikantrack.mjs` (the page's loader), `tracker-worker.mjs`, `inference-worker.mjs`, `audio-worklet.js`, `test.html` and `parity.html`, and `NOTICE.md`, the third-party notice a release carries.
+
+A web release is a folder a page serves as it is, and its zip: the scripts, the module, onnxruntime-web's module and the one WebAssembly build it loads, the three small models and the half-precision whole-body model, the webcam table, the license texts, and a `manifest.json` with the tag, the source commit and each file's size and SHA-256. `tools/package_web.py` assembles it from an allowlist and prints the zip's SHA-256, which a consumer pins beside the tag. Web releases are tagged `web-<n>`, apart from the app's `v<version>` tags.
+
+The executable target is `MikanTrack`, with the `WIN32` keyword on Windows. `WIN32` means a GUI subsystem with no console window attached, so the logger writes to `.log` files next to the exe rather than stdout being visible interactively (console output still appears when the exe is launched from a terminal). ImGui's `.cpp` files are listed directly in the target's sources and compiled into the exe; there is no separate ImGui static library.
 
 On Linux the binary is written to `build/bin/MikanTrack`. Its build run path is `$ORIGIN` plus the `deps/` library folders CMake adds for the OpenCV and ONNX Runtime it links, so the build tree runs in place. The link passes `--disable-new-dtags`, so the run path is a `DT_RPATH` rather than a `DT_RUNPATH`. The loader applies an executable's `DT_RPATH` to the dependencies of every library that carries no run path of its own, which the Linux release relies on (see Release below). The Windows resource script, the `WIN32` keyword and the Win32 link libraries are Windows only.
 
-Source collection is per-directory `file(GLOB ...)` (one glob per `src/<Dir>`, e.g. `APP_SRC`, `VISION_SRC`, `TESTS_SRC`). Because glob results are captured at configure time, adding a new `.cpp` file to an existing `src/<Dir>` requires re-running CMake configure (a generation script or the equivalent `cmake ..`) before it is picked up; Visual Studio's F5 build alone will not see it. Adding a whole new `src/<Dir>/` requires editing `CMakeLists.txt`: a new `file(GLOB ...)` line, adding that variable to the `add_executable` and `source_group` calls, and adding the directory to `target_include_directories`.
+Source collection is per-directory `file(GLOB ...)` (one glob per `src/<Dir>`, e.g. `APP_SRC`, `VISION_SRC`, `TESTS_SRC`). Because glob results are captured at configure time, adding a new `.cpp` file to an existing `src/<Dir>` requires re-running CMake configure (a generation script or the equivalent `cmake ..`) before it is picked up; Visual Studio's F5 build alone will not see it. A file in `CORE_SRC` is taken out of its folder's glob, so a new `.cpp` in a folder the core draws on (`Vision`, `Tracking`, `Osc`, `Face`, `FaceExpr`, `Audio`, `Avatar`) joins the app until it is added to `CORE_SRC`. Adding a whole new `src/<Dir>/` requires editing `CMakeLists.txt`: a new `file(GLOB ...)` line, adding that variable to the `add_executable` and `source_group` calls, and adding the directory to `target_include_directories`.
 
 OpenCV's Windows pack maps `MSVC_VERSION` to a runtime folder only up to 194x (VS2022), so under the VS2026 compiler its `OpenCVConfig.cmake` finds no binaries and configure fails. `CMakeLists.txt` presets `OpenCV_ARCH`/`OpenCV_RUNTIME` to `x64`/`vc16` for `MSVC_VERSION` 1950 and newer, the only runtime the pack ships.
 

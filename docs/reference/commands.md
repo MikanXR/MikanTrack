@@ -88,6 +88,60 @@ It serves `http://127.0.0.1:47380/mcp` from its own window, building its venv an
 
 ---
 
+## Web module
+
+The tracker as a module for a browser ([build.md](./build.md)). Run from the repo root, under Git Bash on Windows.
+
+```
+python tools/setup_web.py
+```
+
+Fetches the Emscripten SDK, builds OpenCV for WebAssembly and fetches onnxruntime-web, all into `deps-web/` (about 2.3 GB, most of it the SDK). A step whose result is present is skipped. `--clean` rebuilds OpenCV.
+
+```
+export EMSDK="$PWD/deps-web/emsdk" EM_CONFIG="$PWD/deps-web/emsdk/.emscripten"
+cmake -S . -B build-web -G Ninja -DCMAKE_TOOLCHAIN_FILE=$EMSDK/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build-web
+```
+
+Builds `build-web/mikantrack_web.mjs` and `.wasm`.
+
+```
+python tools/web_serve.py --models <folder holding rtmw_m_256_fp16.onnx>
+```
+
+Serves `web/`, the module from `build-web/`, onnxruntime-web and the models on `http://127.0.0.1:8817/`, cross-origin isolated. `test.html` (the default page) tracks a webcam and shows the landmarks, the frame rate, the tracker's time per frame and the datagram rate, and drives the mouth from the microphone. `--models` may repeat, then `deps-web/models/` and `models/` are searched. `--release <folder>` serves a release folder alone, as a host would.
+
+```
+python tools/web_models.py
+```
+
+Downloads RTMW-m and writes its half-precision conversion, both into `deps-web/models/`. Needs the `onnx`, `onnxconverter-common`, `onnxruntime` and `numpy` packages.
+
+```
+python tools/package_web.py --tag web-2
+```
+
+Writes the release folder `dist/MikanTrackWeb_web-2/` and its zip, and prints the zip's SHA-256.
+
+The parity check runs a take's raw frames through the browser tracker and compares its datagrams with the desktop build's:
+
+```
+build/RelWithDebInfo/MikanTrack.exe --front-camera-datagrams <recording.jsonl> native.bin model=rtmw_m_256.onnx
+python tools/web_serve.py --models <folder> --take <recording.jsonl> --reference native.bin --out web.bin
+```
+
+Then open `http://127.0.0.1:8817/parity.html?model=rtmw_m_256.onnx` in a browser with WebGPU. `gpu=0` keeps every model on the WASM provider and `limit=<frames>` stops early. The page's title turns to `done` when `web.bin` is written. The mouth has its own check, against `--replay-audio` under the loudness model on a recording with an audio sidecar:
+
+```
+build/RelWithDebInfo/MikanTrack.exe --replay-audio <recording.jsonl> native.json --model loudness
+python tools/web_serve.py --audio <recording.jsonl> --audio-reference native.json --audio-out web.json
+```
+
+Then open `http://127.0.0.1:8817/parity.html?audio=1`. `web.json` holds every mouth frame of the clip. The `replayed` rows of `native.json` are the frames the live stage released, so they appear in `web.json` in order with gaps between them.
+
+The two datagram files hold the same frames in the same layout. They are compared bone by bone, not byte by byte: the two builds run the models on different providers, and a hand found a frame earlier on one side shows as a short run of frames that differ.
+
 ## Package a release
 
 ```
@@ -212,6 +266,7 @@ tools/run_selftests.sh build/Release
 - `--replay-popmetrics`: pop statistics of a recording: baseline vs hand estimator
 - `--render-avatar`: renders a VRM at rest (or the built-in custom pose through the retarget with a trailing `demo`) to a PNG through the scene renderer from a hidden window, with the model's rig sidecar applied
 - `--render-front-camera <recording.jsonl> <outDir> [cameraIndex] [vrm=<file.vrm>] [tilt=<degrees>] [forearm=<meters>] [view=front] [near=<fraction>] [far=<fraction>]`: renders the avatar a one-camera front-camera project would show for every raw frame of a take, from the camera at the frame's size, one `frame_<frameIndex>.jpg` per raw frame. The whole-body model runs over the camera's raw frames, the hands are the recorded ones, and the retarget stage is the app's for a front-camera project on that camera (by default the first the recorded project's mode runs body pose on: a front-camera take's front camera), so the take need not be a front-camera recording. `vrm` names the avatar in place of the recorded one, and `tilt` and `forearm` stand in for the recorded front-camera tilt and forearm length. `view=front` draws the avatar from a 35 degree lens 1.4 m ahead of its hips in place of the tracking camera, so the arms stay in the picture when the user's hands leave the frame. `near` and `far` stand in for the depth planes' fractions of the reach. The face is at rest
+- `--front-camera-datagrams <recording.jsonl> <out.bin> [cameraIndex] [vrm=<file.vrm>] [model=<file.onnx>] [ep=gpu|cpu]`: writes the VMC datagrams `FrontCameraTracker` makes of a take's raw frames, every stage live on the frame and none read from the recording. The take gives the project, the frames and their times. `model` names the whole-body model file in `models/` in place of the tracker's own, `vrm` the avatar, `ep` the execution provider. The file is little endian: the bytes `MTDG`, a uint32 version of 1, then per raw frame an int64 frame index, a float64 time in milliseconds, a uint32 datagram count, and per datagram a uint32 byte count and the bytes. Two runs of one build differ only in the `/VMC/Ext/T` message, which carries the run's clock
 - `--front-camera-trace <recording.jsonl> [out.csv]`: solves every frame of a front-camera take through the retarget stage and writes the solve state per frame as CSV, with the shoulder jitter, inboard elbow and elbow pop counts in the log, the before and after of a front-camera solver or filter change
 - `--pose-report <recording.jsonl> [frameIndex] [outDir]`: re-solves one frame of a front-camera take or a dump's `dump.jsonl` through the retarget stage under the take's own chain settings and reports the posed avatar against the landmarks (reprojection per joint, each arm's mapping and IK weight with its wrist goal, arm angles and depths, finger angles) with a compare image, the loop after a solver change or a chain edit
 - `--replay-verify`: re-runs a recording and verifies every frame checksum

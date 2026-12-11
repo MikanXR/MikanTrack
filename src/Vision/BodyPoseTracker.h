@@ -47,6 +47,10 @@ struct BodyPoseTrackerConfig
 	int detectorIntervalFrames= 20;
 	// A keypoint below this does not contribute to the tracked box
 	float keypointScoreThreshold= 0.3f;
+	// The landmark model's file name in the model folder, read at load. Empty
+	// takes the backend's own file. A file named here has the backend's
+	// output layout.
+	std::string landmarkModelFile;
 };
 
 // Per-camera body-pose stage: person detection, landmark inference, and the
@@ -81,6 +85,7 @@ public:
 	// The backend is fixed at load; a changed backend here is ignored until
 	// the next load
 	void setConfig(const BodyPoseTrackerConfig& config);
+	const BodyPoseTrackerConfig& getConfig() const { return m_config; }
 
 	void process(const cv::Mat& bgrFrame, BodyPoseObservation& outObservation);
 

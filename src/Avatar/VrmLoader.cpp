@@ -3,21 +3,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <map>
 #include <set>
 
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
 
-#include "HashUtils.h"
 #include "nlohmann/json.hpp"
-#include "opencv2/core.hpp"
-#include "opencv2/imgcodecs.hpp"
-#include "opencv2/imgproc.hpp"
 
 #include "Logger.h"
-#include "PathUtils.h"
 
 using json= nlohmann::json;
 
@@ -30,6 +24,7 @@ struct LoadContext
 	const cgltf_data* data= nullptr;
 	AvatarModel* model= nullptr;
 	std::vector<std::string>* warnings= nullptr;
+	VrmLoader::ImageDecoder decodeImage= nullptr;
 
 	void warn(const std::string& message)
 	{
@@ -561,36 +556,6 @@ AvatarImage makePlaceholderImage(const std::string& name)
 	return image;
 }
 
-bool decodeImage(const uint8_t* bytes, size_t byteCount, AvatarImage& outImage)
-{
-	const cv::Mat encoded(1, (int)byteCount, CV_8UC1, const_cast<uint8_t*>(bytes));
-	cv::Mat decoded= cv::imdecode(encoded, cv::IMREAD_UNCHANGED);
-	if (decoded.empty())
-		return false;
-
-	// To 8 bits per channel, then to RGBA. imdecode delivers BGR order.
-	if (decoded.depth() == CV_16U)
-		decoded.convertTo(decoded, CV_8U, 1.0 / 257.0);
-	else if (decoded.depth() != CV_8U)
-		decoded.convertTo(decoded, CV_8U);
-
-	cv::Mat rgba;
-	switch (decoded.channels())
-	{
-	case 1: cv::cvtColor(decoded, rgba, cv::COLOR_GRAY2RGBA); break;
-	case 3: cv::cvtColor(decoded, rgba, cv::COLOR_BGR2RGBA); break;
-	case 4: cv::cvtColor(decoded, rgba, cv::COLOR_BGRA2RGBA); break;
-	default: return false;
-	}
-
-	outImage.width= rgba.cols;
-	outImage.height= rgba.rows;
-	outImage.rgba.resize((size_t)rgba.cols * rgba.rows * 4);
-	for (int row= 0; row < rgba.rows; ++row)
-		std::memcpy(outImage.rgba.data() + (size_t)row * rgba.cols * 4, rgba.ptr(row), (size_t)rgba.cols * 4);
-	return true;
-}
-
 void readImages(LoadContext& context)
 {
 	const cgltf_data& data= *context.data;
@@ -600,6 +565,13 @@ void readImages(LoadContext& context)
 	{
 		const cgltf_image& source= data.images[index];
 		const std::string name= source.name != nullptr ? source.name : ("image" + std::to_string(index));
+
+		// A caller that draws nothing gives no decoder
+		if (context.decodeImage == nullptr)
+		{
+			model.images.push_back(makePlaceholderImage(name));
+			continue;
+		}
 
 		const cgltf_buffer_view* view= source.buffer_view;
 		if (view == nullptr || view->buffer == nullptr || view->buffer->data == nullptr)
@@ -612,7 +584,7 @@ void readImages(LoadContext& context)
 		const uint8_t* bytes= (const uint8_t*)view->buffer->data + view->offset;
 		AvatarImage image;
 		image.name= name;
-		if (!decodeImage(bytes, view->size, image))
+		if (!context.decodeImage(bytes, view->size, image))
 		{
 			context.warn("Image '" + name + "' failed to decode, using a white placeholder");
 			model.images.push_back(makePlaceholderImage(name));
@@ -908,12 +880,7 @@ const char* versionName(eVrmVersion version)
 	return version == eVrmVersion::Vrm1 ? "VRM 1.0" : "VRM 0.x";
 }
 
-std::string sha256Hex(const uint8_t* bytes, size_t byteCount)
-{
-	return HashUtils::sha256Bytes(bytes, byteCount);
-}
-
-LoadResult loadMemory(const uint8_t* bytes, size_t byteCount)
+LoadResult parse(const uint8_t* bytes, size_t byteCount, ImageDecoder decodeImage)
 {
 	LoadResult result;
 
@@ -947,6 +914,7 @@ LoadResult loadMemory(const uint8_t* bytes, size_t byteCount)
 	context.data= data;
 	context.model= model.get();
 	context.warnings= &result.warnings;
+	context.decodeImage= decodeImage;
 
 	// The 1.0 extension wins when a file carries both
 	const cgltf_extension* vrm1= findExtension(data->data_extensions, data->data_extensions_count, "VRMC_vrm");
@@ -977,7 +945,6 @@ LoadResult loadMemory(const uint8_t* bytes, size_t byteCount)
 	readMeshes(context);
 	readHumanoidAndMeta(context, vrmJson, model->version);
 	readExpressions(context, vrmJson, model->version);
-	model->sha256Hex= sha256Hex(bytes, byteCount);
 	if (model->version == eVrmVersion::Vrm0)
 		readMToon0(context, vrmJson);
 
@@ -988,40 +955,6 @@ LoadResult loadMemory(const uint8_t* bytes, size_t byteCount)
 
 	model->fileHumanoidNodes= model->humanoidNodes;
 	result.model= model;
-	return result;
-}
-
-LoadResult loadFile(const std::filesystem::path& path)
-{
-	LoadResult result;
-
-	std::ifstream file(path, std::ios::binary);
-	if (!file)
-	{
-		result.error= "Cannot open " + PathUtils::pathToUtf8(path);
-		return result;
-	}
-	std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-	if (bytes.empty())
-	{
-		result.error= "Empty file " + PathUtils::pathToUtf8(path);
-		return result;
-	}
-
-	result= loadMemory(bytes.data(), bytes.size());
-	if (result.model != nullptr)
-	{
-		result.model->sourcePath= PathUtils::pathToUtf8(path);
-		MIKAN_LOG_INFO(k_logLabel) << "Loaded " << versionName(result.model->version) << " '"
-								   << result.model->meta.name << "' from " << PathUtils::pathToUtf8(path) << " (" << result.model->nodes.size()
-								   << " nodes, " << result.model->skins.size() << " skins, "
-								   << result.model->triangleCount() << " triangles, " << result.model->images.size()
-								   << " images)";
-	}
-	else
-	{
-		MIKAN_LOG_ERROR(k_logLabel) << "Failed to load " << PathUtils::pathToUtf8(path) << ": " << result.error;
-	}
 	return result;
 }
 } // namespace VrmLoader

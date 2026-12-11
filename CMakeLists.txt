@@ -7,16 +7,24 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Windows builds with MSVC and Linux with the system GCC. No other platform
-# has a capture backend or a dependency setup.
-if(WIN32)
+# has a capture backend or a dependency setup. Emscripten builds the tracking
+# core and the browser module alone, with no app.
+if(EMSCRIPTEN)
+elseif(WIN32)
     if(NOT MSVC)
         message(FATAL_ERROR "MikanTrack builds with MSVC on Windows")
     endif()
 elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(FATAL_ERROR "MikanTrack builds on Windows and Linux only")
+    message(FATAL_ERROR "MikanTrack builds on Windows and Linux, and the web module with Emscripten")
 endif()
 
-if(WIN32)
+if(EMSCRIPTEN)
+    # The flags OpenCV's WebAssembly build carries too (tools/setup_web.py):
+    # every object of a module with shared memory needs atomics, and the
+    # exception model has to match across them
+    add_compile_options(-Wall -pthread -msimd128 -fwasm-exceptions)
+    add_link_options(-pthread -msimd128 -fwasm-exceptions)
+elseif(WIN32)
     add_compile_options(/MP /W3)
     add_compile_definitions(NOMINMAX _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN)
 else()
@@ -47,7 +55,15 @@ include(${mikancommon_SOURCE_DIR}/cmake/MikanCommonSources.cmake)
 message(STATUS "MikanCommon sources: ${mikancommon_SOURCE_DIR}")
 
 # ---------------------------------------------------------------- deps
-if(WIN32)
+if(EMSCRIPTEN)
+    # OpenCV's core, imgproc and calib3d as static WebAssembly libraries,
+    # built into deps-web/opencv by tools/setup_web.py
+    set(OpenCV_DIR ${ROOT_DIR}/deps-web/opencv/lib/cmake/opencv4)
+    if(NOT EXISTS ${OpenCV_DIR}/OpenCVConfig.cmake)
+        message(FATAL_ERROR "OpenCV for WebAssembly not found under deps-web/opencv: run python tools/setup_web.py")
+    endif()
+    find_package(OpenCV REQUIRED COMPONENTS core imgproc calib3d PATHS ${OpenCV_DIR} NO_DEFAULT_PATH)
+elseif(WIN32)
     # SDL2 (prebuilt)
     set(SDL2_DIR ${DEPS_DIR}/SDL2-2.30.10)
     set(SDL2_INCLUDE_DIR ${SDL2_DIR}/include)
@@ -163,6 +179,158 @@ set(GLM_INCLUDE_DIR ${THIRDPARTY_DIR}/glm)
 set(NLOHMANN_JSON_INCLUDE_DIR ${THIRDPARTY_DIR}/nlohmann_json/single_include)
 set(RWQUEUE_INCLUDE_DIR ${THIRDPARTY_DIR}/readerwriterqueue)
 set(CGLTF_INCLUDE_DIR ${THIRDPARTY_DIR}/cgltf)
+
+# ---------------------------------------------------------------- the tracking core
+# MikanTrackCore is the part of the tracker with no window, capture device,
+# thread or settings folder: the models and their sessions, the trackers, the
+# lift, the retarget, the face and mouth stages, the front-camera tracker that
+# runs them on one frame, and the stream's encoding with the socket it can
+# send on.
+# The app links it, and so does any other form of the tracker. Its sources are
+# named one by one, so a file added to one of these folders joins the app
+# until it is listed here.
+set(CORE_SRC
+    ${ROOT_DIR}/src/App/AppConfigMapping.cpp
+    ${ROOT_DIR}/src/App/FrontCameraTracker.cpp
+    ${ROOT_DIR}/src/Vision/BodyHandHints.cpp
+    ${ROOT_DIR}/src/Vision/BodyPoseTracker.cpp
+    ${ROOT_DIR}/src/Vision/HandLandmarkModel.cpp
+    ${ROOT_DIR}/src/Vision/HandRoiQuality.cpp
+    ${ROOT_DIR}/src/Vision/HandSideMatch.cpp
+    ${ROOT_DIR}/src/Vision/HandTrackingPipeline.cpp
+    ${ROOT_DIR}/src/Vision/LumaFlickerTracker.cpp
+    ${ROOT_DIR}/src/Vision/OnnxSession.cpp
+    ${ROOT_DIR}/src/Vision/PalmDetector.cpp
+    ${ROOT_DIR}/src/Vision/PoseDetector.cpp
+    ${ROOT_DIR}/src/Vision/RtmPoseModel.cpp
+    ${ROOT_DIR}/src/Vision/SsdAnchors.cpp
+    ${ROOT_DIR}/src/Tracking/BodyPoseSolver.cpp
+    ${ROOT_DIR}/src/Tracking/HandBoneCalibrator.cpp
+    ${ROOT_DIR}/src/Tracking/HandFusion.cpp
+    ${ROOT_DIR}/src/Tracking/HandPoseModel.cpp
+    ${ROOT_DIR}/src/Tracking/HandStateEstimator.cpp
+    ${ROOT_DIR}/src/Tracking/LandmarkTo3D.cpp
+    ${ROOT_DIR}/src/Tracking/OneEuroFilter.cpp
+    ${ROOT_DIR}/src/Tracking/SpaceTransforms.cpp
+    ${ROOT_DIR}/src/Osc/OscStreamer.cpp
+    ${ROOT_DIR}/src/Osc/OscWriter.cpp
+    ${ROOT_DIR}/src/Osc/UdpSocket.cpp
+    ${ROOT_DIR}/src/Osc/VmcRetarget.cpp
+    ${ROOT_DIR}/src/Face/FaceHead.cpp
+    ${ROOT_DIR}/src/Face/FaceTypes.cpp
+    ${ROOT_DIR}/src/Face/WebcamBlink.cpp
+    ${ROOT_DIR}/src/Face/WebcamFace.cpp
+    ${ROOT_DIR}/src/Face/WholeBodyFaceRatios.cpp
+    ${ROOT_DIR}/src/FaceExpr/ExprInputTable.cpp
+    ${ROOT_DIR}/src/FaceExpr/ExprParameter.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceAutoProfile.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprCompiler.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprEvaluator.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprFunctions.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprInputs.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprLexer.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceExprParser.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceProfile.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceProfileBinding.cpp
+    ${ROOT_DIR}/src/FaceExpr/FaceProfileRunner.cpp
+    ${ROOT_DIR}/src/Audio/AudioTypes.cpp
+    ${ROOT_DIR}/src/Audio/LipSyncProfile.cpp
+    ${ROOT_DIR}/src/Audio/LoudnessBackend.cpp
+    ${ROOT_DIR}/src/Audio/MfccBackend.cpp
+    ${ROOT_DIR}/src/Audio/MfccFeatures.cpp
+    ${ROOT_DIR}/src/Audio/MouthChain.cpp
+    ${ROOT_DIR}/src/Audio/MouthFilter.cpp
+    ${ROOT_DIR}/src/Audio/MouthWindow.cpp
+    ${ROOT_DIR}/src/Audio/VisemeTable.cpp
+    ${ROOT_DIR}/src/Audio/VisemeTypes.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarJson.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarRetarget.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarRetargetMath.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarRig.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarSkeleton.cpp
+    ${ROOT_DIR}/src/Avatar/AvatarTypes.cpp
+    ${ROOT_DIR}/src/Avatar/FrontCameraRetarget.cpp
+    ${ROOT_DIR}/src/Avatar/LossStage.cpp
+    ${ROOT_DIR}/src/Avatar/RetargetChains.cpp
+    ${ROOT_DIR}/src/Avatar/RetargetStage.cpp
+    ${ROOT_DIR}/src/Avatar/SourcePoseInputs.cpp
+    ${ROOT_DIR}/src/Avatar/VrmLoader.cpp
+)
+# The folders the core's sources include from
+set(CORE_INCLUDE_DIRS
+    ${ROOT_DIR}/src
+    ${ROOT_DIR}/src/App
+    ${ROOT_DIR}/src/Utility
+    ${ROOT_DIR}/src/Math
+    ${MIKAN_COMMON_UTILITY_INCLUDE_DIR}
+    ${MIKAN_COMMON_COREAPP_INCLUDE_DIR}
+    ${MIKAN_COMMON_MATH_INCLUDE_DIR}
+    ${MIKAN_COMMON_OPENCV_INCLUDE_DIR}
+    ${MIKAN_COMMON_ONNX_INCLUDE_DIR}
+    ${ROOT_DIR}/src/Vision
+    ${ROOT_DIR}/src/Tracking
+    ${ROOT_DIR}/src/Osc
+    ${ROOT_DIR}/src/Face
+    ${ROOT_DIR}/src/FaceExpr
+    ${ROOT_DIR}/src/Audio
+    ${ROOT_DIR}/src/Avatar
+    ${OpenCV_INCLUDE_DIRS}
+    ${GLM_INCLUDE_DIR}
+    ${NLOHMANN_JSON_INCLUDE_DIR}
+    ${CGLTF_INCLUDE_DIR}
+)
+
+# ---------------------------------------------------------------- the web module
+# The tracker for a browser: the core with the session that reaches the page's
+# inference worker in place of ONNX Runtime, and mikantrack_web, the module a
+# worker script loads. Nothing of the app is configured.
+if(EMSCRIPTEN)
+    set(WEB_CORE_SRC ${CORE_SRC})
+    list(REMOVE_ITEM WEB_CORE_SRC ${ROOT_DIR}/src/Vision/OnnxSession.cpp)
+    # The shared sources that need no system library: the hash, the driver
+    # probe and the execution provider stay out
+    add_library(MikanTrackCore STATIC
+        ${WEB_CORE_SRC}
+        ${ROOT_DIR}/src/Web/OnnxSessionWeb.cpp
+        ${MIKAN_COMMON_UTILITY_INCLUDE_DIR}/OSUtils.cpp
+        ${MIKAN_COMMON_UTILITY_INCLUDE_DIR}/PathUtils.cpp
+        ${MIKAN_COMMON_UTILITY_INCLUDE_DIR}/StringUtils.cpp
+        ${MIKAN_COMMON_COREAPP_INCLUDE_DIR}/Logger.cpp
+        ${MIKAN_COMMON_MATH_SOURCES}
+        ${MIKAN_COMMON_OPENCV_SOURCES}
+    )
+    target_include_directories(MikanTrackCore PUBLIC ${CORE_INCLUDE_DIRS})
+    target_link_libraries(MikanTrackCore PUBLIC ${OpenCV_LIBS})
+    target_compile_definitions(MikanTrackCore PUBLIC
+        MIKAN_PROJECTS_FOLDER_NAME="MikanTrack"
+        MIKAN_FONT_FOLDER_NAME="fonts")
+
+    # The project's JSON is read by the app's own AppConfig.cpp, and a known
+    # webcam's lens by its webcam table
+    add_executable(mikantrack_web
+        ${ROOT_DIR}/src/Web/WebTracker.cpp
+        ${ROOT_DIR}/src/App/AppConfig.cpp
+        ${ROOT_DIR}/src/Calibration/WebcamIntrinsicsTable.cpp
+    )
+    target_include_directories(mikantrack_web PRIVATE ${ROOT_DIR}/src/Calibration)
+    target_link_libraries(mikantrack_web PRIVATE MikanTrackCore)
+    # An ES module with no main, for a worker. The memory is shared (the
+    # thread flags) and exported so the inference worker reads and writes it.
+    target_link_options(mikantrack_web PRIVATE
+        --no-entry
+        -sMODULARIZE=1
+        -sEXPORT_ES6=1
+        -sENVIRONMENT=worker
+        -sINITIAL_MEMORY=268435456
+        -sALLOW_MEMORY_GROWTH=1
+        -sMAXIMUM_MEMORY=2147483648
+        -sSTACK_SIZE=1048576
+        -sEXPORTED_FUNCTIONS=_malloc,_free
+        -sEXPORTED_RUNTIME_METHODS=wasmMemory,HEAPU8,UTF8ToString,stringToNewUTF8
+    )
+    set_target_properties(mikantrack_web PROPERTIES SUFFIX ".mjs")
+    return()
+endif()
 
 # Dear ImGui (docking branch), compiled directly into the exe
 set(IMGUI_DIR ${THIRDPARTY_DIR}/imgui)
@@ -298,15 +466,23 @@ file(GLOB PIPELINE_SRC     ${ROOT_DIR}/src/Pipeline/*.h     ${ROOT_DIR}/src/Pipe
 file(GLOB UI_SRC           ${ROOT_DIR}/src/UI/*.h           ${ROOT_DIR}/src/UI/*.cpp)
 file(GLOB TESTS_SRC        ${ROOT_DIR}/src/Tests/*.h        ${ROOT_DIR}/src/Tests/*.cpp)
 
-set(MIKAN_COMMON_SRC
+# The shared sets the core compiles. The app compiles the rest.
+set(CORE_MIKAN_COMMON_SRC
     ${MIKAN_COMMON_UTILITY_SOURCES}
     ${MIKAN_COMMON_COREAPP_SOURCES}
     ${MIKAN_COMMON_MATH_SOURCES}
-    ${MIKAN_COMMON_APP_SOURCES}
     ${MIKAN_COMMON_OPENCV_SOURCES}
+    ${MIKAN_COMMON_ONNX_SOURCES}
+)
+# What stays with the app of the folders the core draws on
+foreach(appSources APP_SRC VISION_SRC TRACKING_SRC OSC_SRC FACE_SRC FACEEXPR_SRC AUDIO_SRC AVATAR_SRC)
+    list(REMOVE_ITEM ${appSources} ${CORE_SRC})
+endforeach()
+
+set(MIKAN_COMMON_SRC
+    ${MIKAN_COMMON_APP_SOURCES}
     ${MIKAN_COMMON_CALIBRATION_SOURCES}
     ${MIKAN_COMMON_VIDEO_SOURCES}
-    ${MIKAN_COMMON_ONNX_SOURCES}
 )
 # The capture backend: Media Foundation on Windows, V4L2 on Linux
 if(WIN32)
@@ -315,6 +491,40 @@ if(WIN32)
 else()
     list(APPEND MIKAN_COMMON_SRC ${MIKAN_COMMON_V4L2VIDEO_SOURCES})
     set(MIKAN_COMMON_CAPTURE_INCLUDE_DIR ${MIKAN_COMMON_V4L2VIDEO_INCLUDE_DIR})
+endif()
+
+add_library(MikanTrackCore STATIC ${CORE_SRC} ${CORE_MIKAN_COMMON_SRC} ${TRACY_SOURCES})
+target_include_directories(MikanTrackCore PUBLIC ${CORE_INCLUDE_DIRS})
+# The session wrapper is the one file that names the inference runtime
+target_include_directories(MikanTrackCore PRIVATE ${ONNXRUNTIME_INCLUDE_DIR})
+target_link_libraries(MikanTrackCore PUBLIC
+    ${OpenCV_LIBS}
+    ${ONNXRUNTIME_LIBRARIES}
+    # The shared utility set (SHA-256 of the loaded avatar file)
+    ${MIKAN_COMMON_UTILITY_LIBS}
+    # The shared GPU execution provider (DXGI names the DirectML adapter)
+    ${MIKAN_COMMON_ONNX_LIBS}
+)
+if(WIN32)
+    # The stream's socket
+    target_link_libraries(MikanTrackCore PUBLIC ws2_32)
+endif()
+# The two folder names the shared PathUtils leaves to the application: the
+# projects folder under Documents and the font folder under resources
+target_compile_definitions(MikanTrackCore PUBLIC
+    MIKAN_PROJECTS_FOLDER_NAME="MikanTrack"
+    MIKAN_FONT_FOLDER_NAME="fonts")
+# MIKAN_TRACY is the definition the shared profiler macros test
+if(MIKANTRACK_TRACY)
+    target_compile_definitions(MikanTrackCore PUBLIC
+        MIKAN_TRACY TRACY_ENABLE TRACY_ON_DEMAND TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST
+        TRACY_DATA_PORT=${MIKANTRACK_TRACY_PORT})
+    target_include_directories(MikanTrackCore PUBLIC ${TRACY_DIR})
+    if(WIN32)
+        target_link_libraries(MikanTrackCore PUBLIC dbghelp)
+    else()
+        target_link_libraries(MikanTrackCore PUBLIC ${CMAKE_DL_LIBS} Threads::Threads)
+    endif()
 endif()
 
 # WIN32 makes the Windows exe a GUI subsystem program, with no console window attached
@@ -351,7 +561,6 @@ add_executable(MikanTrack ${MIKANTRACK_EXE_KIND}
     ${IMPLOT_SOURCES}
     ${IMGUIZMO_SOURCES}
     ${TINYFD_SOURCES}
-    ${TRACY_SOURCES}
 )
 
 source_group(TREE ${ROOT_DIR}/src PREFIX "src" FILES
@@ -412,15 +621,10 @@ target_include_directories(MikanTrack PRIVATE
 )
 
 target_link_libraries(MikanTrack PRIVATE
+    MikanTrackCore
     ${SDL2_LIBRARIES}
     ${GLEW_LIBRARIES}
-    ${OpenCV_LIBS}
-    ${ONNXRUNTIME_LIBRARIES}
     ${OPENGL_LIBRARIES}
-    # The shared utility set (SHA-256 of the loaded avatar file)
-    ${MIKAN_COMMON_UTILITY_LIBS}
-    # The shared GPU execution provider (DXGI names the DirectML adapter)
-    ${MIKAN_COMMON_ONNX_LIBS}
 )
 
 if(WIN32)
@@ -457,25 +661,6 @@ endif()
 
 # ImGui GL loader: use GLEW (already linked) instead of the built-in loader
 target_compile_definitions(MikanTrack PRIVATE IMGUI_IMPL_OPENGL_LOADER_GLEW GLEW_NO_GLU)
-
-# The two folder names the shared PathUtils leaves to the application: the
-# projects folder under Documents and the font folder under resources
-target_compile_definitions(MikanTrack PRIVATE
-    MIKAN_PROJECTS_FOLDER_NAME="MikanTrack"
-    MIKAN_FONT_FOLDER_NAME="fonts")
-
-# MIKAN_TRACY is the definition the shared profiler macros test
-if(MIKANTRACK_TRACY)
-    target_compile_definitions(MikanTrack PRIVATE
-        MIKAN_TRACY TRACY_ENABLE TRACY_ON_DEMAND TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST
-        TRACY_DATA_PORT=${MIKANTRACK_TRACY_PORT})
-    target_include_directories(MikanTrack PRIVATE ${TRACY_DIR})
-    if(WIN32)
-        target_link_libraries(MikanTrack PRIVATE dbghelp)
-    else()
-        target_link_libraries(MikanTrack PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
-    endif()
-endif()
 
 if(MIKANTRACK_OVRLIPSYNC)
     target_compile_definitions(MikanTrack PRIVATE MIKANTRACK_OVRLIPSYNC)

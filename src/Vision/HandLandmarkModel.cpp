@@ -183,18 +183,14 @@ void HandLandmarkModel::estimate(
 	m_rgbMat.convertTo(inputMat, CV_32FC3, 1.0 / 255.0);
 
 	const std::array<int64_t, 4> inputShape= {1, kHandInputSize, kHandInputSize, 3};
-	Ort::Value inputTensor= Ort::Value::CreateTensor<float>(
-		OnnxSession::getCpuMemoryInfo(),
-		m_inputBuffer.data(), m_inputBuffer.size(),
-		inputShape.data(), inputShape.size());
-
-	std::vector<Ort::Value> outputs= m_session.run(&inputTensor, 1);
+	const std::vector<OnnxOutput>& outputs=
+		m_session.run(m_inputBuffer.data(), m_inputBuffer.size(), inputShape.data(), inputShape.size());
 
 	// -- Postprocess (mp_handpose.py::_postprocess) --
-	const float* landmarkData= outputs[m_landmarkOutputIndex].GetTensorData<float>();
-	const float* worldData= outputs[m_worldLandmarkOutputIndex].GetTensorData<float>();
-	outResult.confidence= outputs[m_confidenceOutputIndex].GetTensorData<float>()[0];
-	outResult.handedness= outputs[m_handednessOutputIndex].GetTensorData<float>()[0];
+	const float* landmarkData= outputs[m_landmarkOutputIndex].data;
+	const float* worldData= outputs[m_worldLandmarkOutputIndex].data;
+	outResult.confidence= outputs[m_confidenceOutputIndex].data[0];
+	outResult.handedness= outputs[m_handednessOutputIndex].data[0];
 
 	// scale from 224-crop space back to rotated-frame pixels
 	const float scaleFactor= (float)side / (float)kHandInputSize;

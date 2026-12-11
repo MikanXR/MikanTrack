@@ -4,16 +4,23 @@
 #include <filesystem>
 #include <sstream>
 
+#include "onnxruntime_cxx_api.h"
+
 #include "Logger.h"
 #include "MikanProfiler.h"
 #include "OnnxProviders.h"
 
-bool OnnxSession::isGpuProvider(const char* activeEp)
+// ONNX Runtime's session, the name pointers its Run takes, and the output
+// tensors of the last run, which own the floats the OnnxOutput views point at
+struct OnnxSession::Runtime
 {
-	return activeEp != nullptr && std::strcmp(activeEp, OnnxProviders::getGpuProviderName()) == 0;
-}
+	std::unique_ptr<Ort::Session> session;
+	std::vector<const char*> inputNamePtrs;
+	std::vector<const char*> outputNamePtrs;
+	std::vector<Ort::Value> outputValues;
+};
 
-Ort::Env& OnnxSession::getSharedEnv()
+static Ort::Env& getSharedEnv()
 {
 	// One process-wide environment shared by every session.
 	// Constructed on first use (on the inference thread) and intentionally
@@ -22,10 +29,24 @@ Ort::Env& OnnxSession::getSharedEnv()
 	return s_env;
 }
 
-const Ort::MemoryInfo& OnnxSession::getCpuMemoryInfo()
+// CPU memory info for building input tensors over the caller's buffers
+static const Ort::MemoryInfo& getCpuMemoryInfo()
 {
 	static Ort::MemoryInfo s_memoryInfo= Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
 	return s_memoryInfo;
+}
+
+OnnxSession::OnnxSession()= default;
+OnnxSession::~OnnxSession()= default;
+
+bool OnnxSession::isValid() const
+{
+	return m_runtime != nullptr && m_runtime->session != nullptr;
+}
+
+bool OnnxSession::isGpuProvider(const char* activeEp)
+{
+	return activeEp != nullptr && std::strcmp(activeEp, OnnxProviders::getGpuProviderName()) == 0;
 }
 
 bool OnnxSession::create(const std::string& modelPath, const std::string& preferredEp)
@@ -35,7 +56,8 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 	const std::filesystem::path fsPath(modelPath);
 	const std::basic_string<ORTCHAR_T> nativePath= fsPath.native();
 
-	m_session= nullptr;
+	m_runtime= std::make_unique<Runtime>();
+	m_outputs.clear();
 	m_activeEp= "none";
 	m_modelPath= modelPath;
 
@@ -48,7 +70,7 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 			// Adds the session options the provider requires along with it
 			OnnxProviders::appendGpuProvider(sessionOptions);
 
-			m_session= std::make_unique<Ort::Session>(getSharedEnv(), nativePath.c_str(), sessionOptions);
+			m_runtime->session= std::make_unique<Ort::Session>(getSharedEnv(), nativePath.c_str(), sessionOptions);
 			m_activeEp= OnnxProviders::getGpuProviderName();
 		}
 		catch (const std::exception& e)
@@ -56,25 +78,25 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 			MIKAN_MT_LOG_WARNING("OnnxSession::create")
 				<< OnnxProviders::getGpuProviderName() << " session failed for " << modelPath
 				<< " (" << e.what() << ") - falling back to CPU";
-			m_session= nullptr;
+			m_runtime->session= nullptr;
 		}
 	}
 
-	if (m_session == nullptr)
+	if (m_runtime->session == nullptr)
 	{
 		try
 		{
 			Ort::SessionOptions sessionOptions;
 			sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
 
-			m_session= std::make_unique<Ort::Session>(getSharedEnv(), nativePath.c_str(), sessionOptions);
+			m_runtime->session= std::make_unique<Ort::Session>(getSharedEnv(), nativePath.c_str(), sessionOptions);
 			m_activeEp= "CPU";
 		}
 		catch (const std::exception& e)
 		{
 			MIKAN_MT_LOG_ERROR("OnnxSession::create")
 				<< "Failed to load model " << modelPath << " : " << e.what();
-			m_session= nullptr;
+			m_runtime= nullptr;
 			m_activeEp= "none";
 			return false;
 		}
@@ -82,53 +104,47 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 
 	try
 	{
-		cacheIoMetadata();
+		m_inputNames.clear();
+		m_outputNames.clear();
+		m_inputShapes.clear();
+		m_outputShapes.clear();
+
+		Ort::Session& session= *m_runtime->session;
+		Ort::AllocatorWithDefaultOptions allocator;
+
+		const size_t inputCount= session.GetInputCount();
+		for (size_t i= 0; i < inputCount; ++i)
+		{
+			Ort::AllocatedStringPtr name= session.GetInputNameAllocated(i, allocator);
+			m_inputNames.push_back(name.get());
+			m_inputShapes.push_back(session.GetInputTypeInfo(i).GetTensorTypeAndShapeInfo().GetShape());
+		}
+
+		const size_t outputCount= session.GetOutputCount();
+		for (size_t i= 0; i < outputCount; ++i)
+		{
+			Ort::AllocatedStringPtr name= session.GetOutputNameAllocated(i, allocator);
+			m_outputNames.push_back(name.get());
+			m_outputShapes.push_back(session.GetOutputTypeInfo(i).GetTensorTypeAndShapeInfo().GetShape());
+		}
+
+		// Pointer arrays must be built after the string vectors stop reallocating
+		for (const std::string& name : m_inputNames)
+			m_runtime->inputNamePtrs.push_back(name.c_str());
+		for (const std::string& name : m_outputNames)
+			m_runtime->outputNamePtrs.push_back(name.c_str());
 	}
 	catch (const std::exception& e)
 	{
 		MIKAN_MT_LOG_ERROR("OnnxSession::create")
 			<< "Failed to query I/O metadata for " << modelPath << " : " << e.what();
-		m_session= nullptr;
+		m_runtime= nullptr;
 		m_activeEp= "none";
 		return false;
 	}
 
 	logModelInfo(modelPath);
 	return true;
-}
-
-void OnnxSession::cacheIoMetadata()
-{
-	m_inputNames.clear();
-	m_outputNames.clear();
-	m_inputNamePtrs.clear();
-	m_outputNamePtrs.clear();
-	m_inputShapes.clear();
-	m_outputShapes.clear();
-
-	Ort::AllocatorWithDefaultOptions allocator;
-
-	const size_t inputCount= m_session->GetInputCount();
-	for (size_t i= 0; i < inputCount; ++i)
-	{
-		Ort::AllocatedStringPtr name= m_session->GetInputNameAllocated(i, allocator);
-		m_inputNames.push_back(name.get());
-		m_inputShapes.push_back(m_session->GetInputTypeInfo(i).GetTensorTypeAndShapeInfo().GetShape());
-	}
-
-	const size_t outputCount= m_session->GetOutputCount();
-	for (size_t i= 0; i < outputCount; ++i)
-	{
-		Ort::AllocatedStringPtr name= m_session->GetOutputNameAllocated(i, allocator);
-		m_outputNames.push_back(name.get());
-		m_outputShapes.push_back(m_session->GetOutputTypeInfo(i).GetTensorTypeAndShapeInfo().GetShape());
-	}
-
-	// Pointer arrays must be built after the string vectors stop reallocating
-	for (const std::string& name : m_inputNames)
-		m_inputNamePtrs.push_back(name.c_str());
-	for (const std::string& name : m_outputNames)
-		m_outputNamePtrs.push_back(name.c_str());
 }
 
 static std::string shapeToString(const std::vector<int64_t>& shape)
@@ -168,32 +184,28 @@ int OnnxSession::findOutputByLastDim(int64_t lastDim) const
 	return -1;
 }
 
-std::vector<Ort::Value> OnnxSession::run(const Ort::Value* inputs, size_t inputCount)
+const std::vector<OnnxOutput>& OnnxSession::run(
+	const float* inputData, size_t inputElementCount,
+	const int64_t* inputShape, size_t inputRank)
 {
 	MIKAN_PROFILE_SCOPE_TEXT("ONNX run", m_modelPath.c_str(), m_modelPath.size());
-	return m_session->Run(
-		Ort::RunOptions{nullptr},
-		m_inputNamePtrs.data(), inputs, inputCount,
-		m_outputNamePtrs.data(), m_outputNamePtrs.size());
-}
 
-std::vector<Ort::Value> OnnxSession::runOutputs(
-	const Ort::Value* inputs, size_t inputCount,
-	const int* outputIndices, size_t outputIndexCount)
-{
-	MIKAN_PROFILE_SCOPE_TEXT("ONNX run", m_modelPath.c_str(), m_modelPath.size());
-	std::vector<const char*> requestedNames;
-	requestedNames.reserve(outputIndexCount);
-	for (size_t i= 0; i < outputIndexCount; ++i)
+	// The tensor wraps the caller's buffer and is only read
+	Ort::Value inputTensor= Ort::Value::CreateTensor<float>(
+		getCpuMemoryInfo(),
+		const_cast<float*>(inputData), inputElementCount,
+		inputShape, inputRank);
+
+	m_runtime->outputValues= m_runtime->session->Run(
+		Ort::RunOptions{nullptr},
+		m_runtime->inputNamePtrs.data(), &inputTensor, 1,
+		m_runtime->outputNamePtrs.data(), m_runtime->outputNamePtrs.size());
+
+	m_outputs.resize(m_runtime->outputValues.size());
+	for (size_t i= 0; i < m_outputs.size(); ++i)
 	{
-		const int outputIndex= outputIndices[i];
-		if (outputIndex < 0 || outputIndex >= (int)m_outputNamePtrs.size())
-			return {}; // caller mapped an output that doesn't exist
-		requestedNames.push_back(m_outputNamePtrs[outputIndex]);
+		m_outputs[i].data= m_runtime->outputValues[i].GetTensorData<float>();
+		m_outputs[i].shape= m_runtime->outputValues[i].GetTensorTypeAndShapeInfo().GetShape();
 	}
-
-	return m_session->Run(
-		Ort::RunOptions{nullptr},
-		m_inputNamePtrs.data(), inputs, inputCount,
-		requestedNames.data(), requestedNames.size());
+	return m_outputs;
 }
