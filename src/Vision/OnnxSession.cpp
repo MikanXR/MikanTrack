@@ -36,6 +36,15 @@ static const Ort::MemoryInfo& getCpuMemoryInfo()
 	return s_memoryInfo;
 }
 
+// Whether a session asked to run on the GPU tries the platform's provider. CoreML can end
+// the process inside the system's compiler on a graph it cannot build, with nothing thrown
+// to fall back from, so no model takes it until it is known to build there.
+#if defined(__APPLE__)
+static constexpr bool k_bGpuProviderAllowed= false;
+#else
+static constexpr bool k_bGpuProviderAllowed= true;
+#endif
+
 OnnxSession::OnnxSession()= default;
 OnnxSession::~OnnxSession()= default;
 
@@ -61,7 +70,7 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 	m_activeEp= "none";
 	m_modelPath= modelPath;
 
-	if (preferredEp == "gpu")
+	if (preferredEp == "gpu" && k_bGpuProviderAllowed)
 	{
 		try
 		{

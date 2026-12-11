@@ -28,6 +28,14 @@ For inference on an NVIDIA GPU:
 
 Takes the GPU package of ONNX Runtime in place of the CPU one, and the CUDA 12.4 and cuDNN 9.5 libraries its CUDA provider loads, about 2 GB of downloads and 2.6 GB on disk. A tree set up without the flag has its ONNX Runtime replaced. It needs an NVIDIA driver that supports CUDA 12.
 
+On macOS:
+
+```
+./InitialSetup_macOS.sh --brew
+```
+
+Installs `cmake` and `ninja` with Homebrew, builds SDL2, GLEW and OpenCV into `deps/`, unpacks ONNX Runtime into `deps/onnxruntime`, and downloads the same models and files. It skips whatever is already present and never deletes `deps/` unless `--clean` is passed. Without `--brew` it leaves Homebrew alone.
+
 ---
 
 ## Generate project files
@@ -54,6 +62,12 @@ MIKAN_COMMON_DIR=<path> tools/GenerateProjectFiles_Linux.sh
 
 Configures `build/` with Ninja as RelWithDebInfo with Tracy on. Extra arguments go to cmake (`-DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF` for a release tree), and `MIKAN_BUILD_TREE` names another tree under the repo.
 
+On macOS, with the same arguments and variables:
+
+```
+tools/GenerateProjectFiles_macOS.sh
+```
+
 ---
 
 ## Build
@@ -64,7 +78,7 @@ cmake --build build --target MikanTrack --config Release --parallel
 
 Or open `build\MikanTrack.sln` in Visual Studio 2022 and build there. There is only the one target, `MikanTrack`.
 
-On Linux the tree is single-config and the binary lands in `build/bin`:
+On Linux and macOS the tree is single-config and the binary lands in `build/bin`:
 
 ```
 cmake --build build --parallel
@@ -198,7 +212,7 @@ Prints every registered command grouped by category (self-tests, hardware requir
 
 ### Self-tests (deterministic, no hardware or input files needed)
 
-All of them in one pass, from the repo root, with the folder that holds the binary (`build/bin` on Linux):
+All of them in one pass, from the repo root, with the folder that holds the binary (`build/bin` on Linux and macOS):
 
 ```bash
 tools/run_selftests.sh build/Release

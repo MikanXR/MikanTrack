@@ -1,6 +1,6 @@
 # Proposal: macOS port
 
-The decisions below are accepted and no phase has started. This document records the goal of the macOS port, the decisions it rests on, the assumptions made while drafting, what each phase delivers, and what is deferred. The build as it stands is described in [build.md](../reference/build.md).
+The decisions below are accepted and phase 1 is in. This document records the goal of the macOS port, the decisions it rests on, the assumptions made while drafting, what each phase delivers, and what is deferred. The build as it stands is described in [build.md](../reference/build.md).
 
 ## Goal
 
@@ -48,9 +48,9 @@ Windows and Linux stay the shipping platforms throughout, and the web module is 
 
 ### Inference
 
-- **ONNX Runtime.** The pinned 1.20.1, in its macOS arm64 build, which carries the CoreML execution provider.
+- **ONNX Runtime.** 1.32.0 in its macOS arm64 build, which carries the CoreML execution provider. It is the version MikanXR's macOS build takes and MikanCommon's CoreML code is written against. Windows and Linux stay on 1.20.1.
 
-- **CoreML.** The CoreML branch of MikanCommon's `OnnxProviders` is written under this port and measured on MikanTrack's models, which run every frame. MikanXR takes it afterwards by moving its pin. CoreML takes the subgraphs it supports and leaves the rest on the CPU, so each model is compared against a CPU-only run for its output and its time. A model that is slower or wrong on CoreML is pinned to the CPU.
+- **CoreML.** The CoreML branch of MikanCommon's `OnnxProviders` landed under MikanXR's port ahead of this one, so this port measures it on MikanTrack's models, which run every frame, and writes none of it. CoreML can end the process on a graph it cannot build, with nothing thrown, so `OnnxSession` attaches it per model and only once that model is known to build. CoreML takes the subgraphs it supports and leaves the rest on the CPU, so each model is compared against a CPU-only run for its output and its time. A model that is slower or wrong on CoreML is pinned to the CPU.
 
 - **Order.** The CoreML phase comes second, ahead of the windowed app. The frame rate is the port's main unknown, and the self-tests and replay tools measure it with no window.
 
@@ -85,24 +85,17 @@ These were chosen while drafting and not put to a decision. Each stands until co
 
 These are steps for the maintainer, outside the port's own changes.
 
-- [ ] Merge `tracker-core` to `main`.
 - [ ] Add the Developer ID Application certificate and the App Store Connect API key to this repository's Actions secrets. Needed by the release phase.
 
 ## What macOS does not have yet
 
-- **Build.** `CMakeLists.txt` refuses any system but Windows, Linux and Emscripten. No setup script fetches or builds the macOS dependencies.
+- **Inference.** `OnnxSession` leaves the CoreML provider off, so every session runs on the CPU provider.
 
-- **Shared sources.** The MikanCommon pin predates its macOS branches: the bundle paths in `PathUtils`, `HashUtils` on CommonCrypto, and the `AVFVIDEO` set. The pin moves once for those and again for the CoreML branch.
+- **Capture.** The AVFoundation backend is compiled in behind `VideoCaptureSystem` and has not been run against a camera.
 
-- **Branches that mean Linux.** Several places test for Windows and give every other system the Linux code:
-	- `VideoCaptureSystem.cpp`, which takes the V4L2 device manager
-	- `StreamingSoftware.cpp`, which reads `/proc`
-	- the Joy-Con source filter in `CMakeLists.txt`
-	- the capture backend's source list and include folder in `CMakeLists.txt`
+- **Joy-Con.** `JoyconDevice` and `JoyconDeviceManager` have Win32 and Linux implementations, and stand-ins on macOS that list no controller.
 
-- **Inference.** `OnnxProviders` attaches DirectML on Windows and CUDA on Linux, and has no macOS branch. Until it has one every session runs on the CPU provider.
-
-- **Joy-Con.** `JoyconDevice` and `JoyconDeviceManager` have Win32 and Linux implementations only.
+- **Language.** `LocalizationManager` reads the language from `LC_ALL`, `LC_MESSAGES` and `LANG`, which an app started from Finder does not have.
 
 - **Working directory.** Model paths are relative to the working directory, and `AppConfig` falls back to it for its settings folder. An app started from Finder has no useful working directory.
 
@@ -112,14 +105,12 @@ These are steps for the maintainer, outside the port's own changes.
 
 ### Dependencies
 
-The macOS column is the plan, not a record.
-
 | Dependency | Windows | Linux | macOS |
 |---|---|---|---|
 | SDL2 | 2.30.10 prebuilt | 2.30.10 source build | 2.30.10 source build |
 | GLEW | 2.2.0 prebuilt | distro package | 2.2.0 source build |
 | OpenCV | 4.10.0 prebuilt | 4.10.0 source build | 4.10.0 source build, the Linux module set |
-| ONNX Runtime | 1.20.1 DirectML | 1.20.1 CPU or GPU | 1.20.1 for macOS arm64, with CoreML |
+| ONNX Runtime | 1.20.1 DirectML | 1.20.1 CPU or GPU | 1.32.0 for macOS arm64, with CoreML |
 | JPEG decode for capture | Media Foundation | libjpeg | AVFoundation |
 | SHA-256 | bcrypt | OpenSSL | CommonCrypto |
 | Oculus Lipsync SDK | optional | none | none |
@@ -128,15 +119,10 @@ The macOS column is the plan, not a record.
 
 Each phase lands on `main` and ends with the self-tests passing on Windows, on the Linux CI job, and on the macOS CI job.
 
-1. **Headless build.** Done when `MikanTrack` builds on macOS 14 or newer for arm64, `tools/run_selftests.sh` passes on the CPU provider, and the `build-macos` CI job enforces it.
-	- the macOS setup script and its pinned dependencies
-	- the Apple branch of `CMakeLists.txt` and a project generation script
-	- the MikanCommon pin moved to a commit with its macOS branches
-	- a third arm for each branch that means Linux
-	- a Joy-Con backend that reports unavailable
+1. **Headless build.** In. `MikanTrack` builds on macOS 14 or newer for arm64, `tools/run_selftests.sh` passes on the CPU provider, and the `build-macos` CI job enforces it ([build.md](../reference/build.md)).
 
 2. **ONNX on CoreML.** Done when the five models run with CoreML and CPU fallback, each compared against a CPU-only run for output and time, with any model that loses pinned to the CPU, and the measured frame times recorded in `LEARNINGS.md`.
-	- the CoreML branch of `OnnxProviders` in MikanCommon, and the pin moved to it
+	- which of the five graphs CoreML builds, found one model at a time in a process of its own
 	- the time a session takes to load, since CoreML compiles a model when it first sees it
 	- a replay of a recorded take, for the frame time of the whole vision loop
 
@@ -148,6 +134,7 @@ Each phase lands on `main` and ends with the self-tests passing on Windows, on t
 	- `AVFVIDEO` behind `VideoCaptureSystem`
 	- the camera, microphone and local network usage strings
 	- the file dialogs and the streaming software check
+	- the system's language read for an app started from Finder
 
 4. **Joy-Con IMU.** Done when both controllers stream at their full rate through the IOKit backend, reconnect while the app runs, and the mounting wizard completes.
 	- `JoyconDevice` and `JoyconDeviceManager` on IOKit's HID manager

@@ -7,6 +7,9 @@
 #if defined(_WIN32)
 #include <windows.h>
 #include <tlhelp32.h>
+#elif defined(__APPLE__)
+#include <libproc.h>
+#include <vector>
 #else
 #include <filesystem>
 #include <fstream>
@@ -32,8 +35,9 @@ const StreamingProgram k_streamingPrograms[]= {
 	{"obs.exe", "OBS Studio"},
 };
 #else
-// The name in /proc/<pid>/comm, which is the executable's file name cut to 15
-// characters. Streamlabs Desktop has no Linux build.
+// The name in /proc/<pid>/comm on Linux, which is the executable's file name
+// cut to 15 characters, and the name proc_name gives on macOS. Streamlabs
+// Desktop has no Linux build.
 const StreamingProgram k_streamingPrograms[]= {
 	{"obs", "OBS Studio"},
 };
@@ -86,6 +90,36 @@ std::string scanForStreamingProgram()
 		} while (Process32NextW(snapshot, &entry));
 	}
 	CloseHandle(snapshot);
+
+	return bestProgram >= 0 ? std::string(k_streamingPrograms[bestProgram].displayName) : std::string();
+}
+#elif defined(__APPLE__)
+// The first table entry any running process matches, empty for none
+std::string scanForStreamingProgram()
+{
+	// The count is of the moment it is asked, so the list is read with room
+	// for processes started since
+	const int pidCountEstimate= proc_listallpids(nullptr, 0);
+	if (pidCountEstimate <= 0)
+		return std::string();
+
+	std::vector<pid_t> pids((size_t)pidCountEstimate + 64);
+	const int pidCount= proc_listallpids(pids.data(), (int)(pids.size() * sizeof(pid_t)));
+	if (pidCount <= 0)
+		return std::string();
+
+	int bestProgram= -1;
+	for (int pidIndex= 0; pidIndex < pidCount && pidIndex < (int)pids.size(); ++pidIndex)
+	{
+		// A process that has exited since the listing has no name
+		char processName[2 * MAXCOMLEN + 1]= {};
+		if (proc_name(pids[pidIndex], processName, sizeof(processName)) <= 0)
+			continue;
+
+		const int programIndex= findStreamingProgram(processName);
+		if (programIndex >= 0 && (bestProgram < 0 || programIndex < bestProgram))
+			bestProgram= programIndex;
+	}
 
 	return bestProgram >= 0 ? std::string(k_streamingPrograms[bestProgram].displayName) : std::string();
 }

@@ -4,6 +4,11 @@
 #include <cstring>
 #include <string_view>
 
+#if defined(__APPLE__)
+#include <cctype>
+#include <xlocale.h>
+#endif
+
 #include "Logger.h"
 #include "SteadyClock.h"
 
@@ -36,9 +41,27 @@ bool parseFloatToken(std::string_view token, float& outValue)
 {
 	if (token.empty())
 		return false;
+#if defined(__APPLE__)
+	// The system's C++ library has from_chars for a float only from macOS 26, so the token
+	// is parsed by strtof_l in the C locale, which reads a decimal point whatever the
+	// user's locale is. It takes forms from_chars refuses, which are turned away first.
+	char buffer[64];
+	if (token.size() >= sizeof(buffer) || token.front() == '+' || std::isspace((unsigned char)token.front()) ||
+		token.find_first_of("xX") != std::string_view::npos)
+	{
+		return false;
+	}
+	std::memcpy(buffer, token.data(), token.size());
+	buffer[token.size()]= '\0';
+
+	char* parseEnd= nullptr;
+	outValue= strtof_l(buffer, &parseEnd, nullptr);
+	return parseEnd == buffer + token.size();
+#else
 	const char* const end= token.data() + token.size();
 	const std::from_chars_result result= std::from_chars(token.data(), end, outValue);
 	return result.ec == std::errc() && result.ptr == end;
+#endif
 }
 
 // Comma-separated numbers into values, up to count; returns how many parsed

@@ -6,16 +6,19 @@ project(MikanTrack VERSION 0.1.3 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Windows builds with MSVC and Linux with the system GCC. No other platform
-# has a capture backend or a dependency setup. Emscripten builds the tracking
-# core and the browser module alone, with no app.
+# Windows builds with MSVC, Linux with the system GCC, and macOS with Xcode's
+# clang. No other platform has a capture backend or a dependency setup.
+# Emscripten builds the tracking core and the browser module alone, with no app.
 if(EMSCRIPTEN)
 elseif(WIN32)
     if(NOT MSVC)
         message(FATAL_ERROR "MikanTrack builds with MSVC on Windows")
     endif()
+elseif(APPLE)
+    # The AVFoundation capture backend
+    enable_language(OBJCXX)
 elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(FATAL_ERROR "MikanTrack builds on Windows and Linux, and the web module with Emscripten")
+    message(FATAL_ERROR "MikanTrack builds on Windows, Linux and macOS, and the web module with Emscripten")
 endif()
 
 if(EMSCRIPTEN)
@@ -39,8 +42,8 @@ set(THIRDPARTY_DIR ${ROOT_DIR}/thirdparty)
 # ---------------------------------------------------------------- shared sources
 # MikanCommon holds the sources this repo shares with MikanXR: the logger, the
 # path, string and OS helpers, the profiler macros, the GLM math helpers, the frame timer, the automation socket and protocol, the OpenCV type converters, the video device
-# interfaces, the SHA-256 helper, the Media Foundation and V4L2 capture backends, and the
-# GPU execution provider for ONNX Runtime (DirectML on Windows, CUDA on Linux). It builds no library. Its file lists are compiled
+# interfaces, the SHA-256 helper, the Media Foundation, V4L2 and AVFoundation capture backends, and the
+# GPU execution provider for ONNX Runtime (DirectML on Windows, CUDA on Linux, CoreML on macOS). It builds no library. Its file lists are compiled
 # straight into the exe. The pin is a full commit, so a build is reproducible.
 # Setting FETCHCONTENT_SOURCE_DIR_MIKANCOMMON builds against a local checkout
 # in its place, and the status line shows which was used.
@@ -48,7 +51,7 @@ include(FetchContent)
 FetchContent_Declare(
     MikanCommon
     GIT_REPOSITORY "https://github.com/MikanXR/MikanCommon"
-    GIT_TAG        "5291a3eb1791fe6be7398274e9f31eb745bb3161"
+    GIT_TAG        "48a298b9f8509c04df2386af648687cf554070e6"
 )
 FetchContent_MakeAvailable(MikanCommon)
 include(${mikancommon_SOURCE_DIR}/cmake/MikanCommonSources.cmake)
@@ -96,6 +99,34 @@ elseif(WIN32)
     set(ONNXRUNTIME_LIBRARIES ${ONNXRUNTIME_DIR}/runtimes/win-x64/native/onnxruntime.lib)
     set(ONNXRUNTIME_DLL ${ONNXRUNTIME_DIR}/runtimes/win-x64/native/onnxruntime.dll)
     set(DIRECTML_DLL ${DEPS_DIR}/directml/bin/x64-win/DirectML.dll)
+elseif(APPLE)
+    # SDL2, GLEW and OpenCV, built from source into deps/ by InitialSetup_macOS.sh. Each is
+    # named by path and not searched for, so nothing installed on the machine is linked.
+    set(SDL2_DIR ${DEPS_DIR}/sdl2/lib/cmake/SDL2)
+    find_package(SDL2 REQUIRED CONFIG NO_DEFAULT_PATH)
+    set(SDL2_INCLUDE_DIR "")
+    set(SDL2_LIBRARIES SDL2::SDL2)
+
+    find_package(GLEW REQUIRED CONFIG PATHS ${DEPS_DIR}/glew/lib/cmake/glew NO_DEFAULT_PATH)
+    set(GLEW_INCLUDE_DIR "")
+    set(GLEW_LIBRARIES GLEW::glew)
+
+    # The system's OpenGL framework
+    find_package(OpenGL REQUIRED)
+    set(OPENGL_LIBRARIES OpenGL::GL)
+
+    find_package(Threads REQUIRED)
+
+    find_package(OpenCV REQUIRED PATHS ${DEPS_DIR}/opencv/lib/cmake/opencv4 NO_DEFAULT_PATH)
+
+    # ONNX Runtime from the release archive for Apple silicon, linked by path
+    set(ONNXRUNTIME_DIR ${DEPS_DIR}/onnxruntime)
+    set(ONNXRUNTIME_INCLUDE_DIR ${ONNXRUNTIME_DIR}/include)
+    set(ONNXRUNTIME_LIB_DIR ${ONNXRUNTIME_DIR}/lib)
+    set(ONNXRUNTIME_LIBRARIES ${ONNXRUNTIME_LIB_DIR}/libonnxruntime.dylib)
+    if(NOT EXISTS ${ONNXRUNTIME_LIBRARIES})
+        message(FATAL_ERROR "ONNX Runtime not found under deps/onnxruntime: run InitialSetup_macOS.sh")
+    endif()
 else()
     # SDL2, built from source into deps/sdl2 by InitialSetup.sh. SDL2_DIR is set here and
     # not searched for, so a build tree configured against another SDL2 moves to this one.
@@ -137,7 +168,7 @@ endif()
 # Oculus LipSync native SDK (a manual download under the Oculus SDK License,
 # which the setup script cannot fetch). The Oculus mouth model compiles only
 # when it is present; without it the Audio panel hides that entry. The SDK
-# ships Windows binaries only.
+# has no Linux library, and its macOS library is built for x86_64 alone.
 set(OVRLIPSYNC_DIR ${DEPS_DIR}/OVRLipSyncNative)
 set(MIKANTRACK_OVRLIPSYNC OFF)
 if(NOT WIN32)
@@ -393,8 +424,8 @@ file(TO_CMAKE_PATH "${MIKAN_BRANDING_PATH}" MIKAN_BRANDING_PATH)
 
 set(MIKAN_BRANDING_ICON "${MIKAN_BRANDING_PATH}/icon.ico")
 set(MIKAN_BRANDING_SPLASH "${MIKAN_BRANDING_PATH}/splash.png")
-# The icon a Linux window takes, which SDL is handed as pixels. A Windows exe
-# takes icon.ico.
+# The icon a Linux or macOS window takes, which SDL is handed as pixels. A
+# Windows exe takes icon.ico.
 set(MIKAN_BRANDING_ICON_PNG "${MIKAN_BRANDING_PATH}/icon.png")
 
 set(MIKAN_BRANDING_FILES "${MIKAN_BRANDING_SPLASH}")
@@ -414,8 +445,8 @@ message(STATUS "Branding: ${MIKAN_BRANDING_PATH}")
 # Both images are compiled into the executable, so nothing of the branding is
 # copied beside it. On Windows this resource script does it, the icon as the
 # app icon and the splash image as raw data the app decodes at startup. On
-# Linux a generated source file holds both PNG files as byte arrays, rebuilt
-# when either file changes.
+# Linux and macOS a generated source file holds both PNG files as byte arrays,
+# rebuilt when either file changes.
 set(WINAPP_RESOURCES_RC)
 set(MIKAN_BRANDING_GENERATED_SRC)
 if(WIN32)
@@ -446,12 +477,15 @@ file(GLOB MATH_SRC         ${ROOT_DIR}/src/Math/*.h         ${ROOT_DIR}/src/Math
 file(GLOB VIDEO_SRC        ${ROOT_DIR}/src/Video/*.h        ${ROOT_DIR}/src/Video/*.cpp)
 file(GLOB IMU_SRC          ${ROOT_DIR}/src/Imu/*.h          ${ROOT_DIR}/src/Imu/*.cpp)
 # The Joy-Con backend's transport and enumeration are per platform: the Win32
-# files read the Windows HID API, the Linux files the hidraw nodes
+# files read the Windows HID API, the Linux files the hidraw nodes, and the Mac
+# files list no controller
 file(GLOB IMU_JOYCON_SRC   ${ROOT_DIR}/src/Imu/Joycon/*.h   ${ROOT_DIR}/src/Imu/Joycon/*.cpp)
 if(WIN32)
-    list(FILTER IMU_JOYCON_SRC EXCLUDE REGEX "Linux\\.cpp$")
+    list(FILTER IMU_JOYCON_SRC EXCLUDE REGEX "(Linux|Mac)\\.cpp$")
+elseif(APPLE)
+    list(FILTER IMU_JOYCON_SRC EXCLUDE REGEX "(Win32|Linux)\\.cpp$")
 else()
-    list(FILTER IMU_JOYCON_SRC EXCLUDE REGEX "Win32\\.cpp$")
+    list(FILTER IMU_JOYCON_SRC EXCLUDE REGEX "(Win32|Mac)\\.cpp$")
 endif()
 file(GLOB CALIBRATION_SRC  ${ROOT_DIR}/src/Calibration/*.h  ${ROOT_DIR}/src/Calibration/*.cpp)
 file(GLOB VISION_SRC       ${ROOT_DIR}/src/Vision/*.h       ${ROOT_DIR}/src/Vision/*.cpp)
@@ -484,10 +518,14 @@ set(MIKAN_COMMON_SRC
     ${MIKAN_COMMON_CALIBRATION_SOURCES}
     ${MIKAN_COMMON_VIDEO_SOURCES}
 )
-# The capture backend: Media Foundation on Windows, V4L2 on Linux
+# The capture backend: Media Foundation on Windows, V4L2 on Linux, AVFoundation on macOS
 if(WIN32)
     list(APPEND MIKAN_COMMON_SRC ${MIKAN_COMMON_WMFVIDEO_SOURCES})
     set(MIKAN_COMMON_CAPTURE_INCLUDE_DIR ${MIKAN_COMMON_WMFVIDEO_INCLUDE_DIR})
+elseif(APPLE)
+    list(APPEND MIKAN_COMMON_SRC ${MIKAN_COMMON_AVFVIDEO_SOURCES})
+    set(MIKAN_COMMON_CAPTURE_INCLUDE_DIR ${MIKAN_COMMON_AVFVIDEO_INCLUDE_DIR})
+    set_source_files_properties(${MIKAN_COMMON_AVFVIDEO_OBJCXX_SOURCES} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 else()
     list(APPEND MIKAN_COMMON_SRC ${MIKAN_COMMON_V4L2VIDEO_SOURCES})
     set(MIKAN_COMMON_CAPTURE_INCLUDE_DIR ${MIKAN_COMMON_V4L2VIDEO_INCLUDE_DIR})
@@ -638,6 +676,17 @@ if(WIN32)
         # common dialogs (tinyfiledialogs)
         comdlg32 ole32
     )
+elseif(APPLE)
+    target_link_libraries(MikanTrack PRIVATE
+        # AVFoundation capture
+        ${MIKAN_COMMON_AVFVIDEO_LIBS}
+        Threads::Threads
+    )
+
+    # The binary and the files it runs with go to build/bin. The build tree
+    # runs in place: CMake adds the deps/ library folders to the build run path.
+    set_target_properties(MikanTrack PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 else()
     target_link_libraries(MikanTrack PRIVATE
         # V4L2 capture (libjpeg decodes the Motion-JPEG modes)

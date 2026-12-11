@@ -7,7 +7,8 @@
 # The tests run from the binary's own folder, since the models and resources they read are
 # found relative to it. The list comes from --list-tests, so a new test is picked up with
 # no change here. Exits nonzero when a test fails or none is listed. Runs under Git Bash on
-# Windows as it does on Linux.
+# Windows as it does on Linux, and under the bash 3.2 macOS has, which rules out mapfile and
+# expanding an empty array.
 
 set -uo pipefail
 
@@ -28,7 +29,10 @@ else
 fi
 
 # The flags under the self-tests heading of the list, up to the next heading
-mapfile -t TEST_FLAGS < <("${BINARY}" --list-tests | tr -d '\r' |
+TEST_FLAGS=()
+while IFS= read -r flag; do
+	TEST_FLAGS+=("${flag}")
+done < <("${BINARY}" --list-tests | tr -d '\r' |
 	awk '/^self-tests:/{inSelfTests=1; next} /^[a-z]/{inSelfTests=0} inSelfTests && $1 ~ /^--/{print $1}')
 
 if [[ ${#TEST_FLAGS[@]} -eq 0 ]]; then
@@ -47,7 +51,7 @@ for flag in "${TEST_FLAGS[@]}"; do
 done
 
 # Each test writes <flag without its dashes>.log beside the binary
-for flag in "${FAILED_FLAGS[@]}"; do
+for flag in ${FAILED_FLAGS[@]+"${FAILED_FLAGS[@]}"}; do
 	log_file="${flag#--}.log"
 	echo "===== ${log_file} ====="
 	if [[ -f "${log_file}" ]]; then
