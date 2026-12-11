@@ -739,6 +739,7 @@ static void applyConfigJson(AppConfig& config, const json& j)
 	const json& tr= j.value("tracking", json::object());
 	config.tracking.flipHandedness= tr.value("flipHandedness", true);
 	config.tracking.detectorIntervalFrames= tr.value("detectorIntervalFrames", 30);
+	config.tracking.freeSlotDetectorIntervalFrames= tr.value("freeSlotDetectorIntervalFrames", 1);
 	config.tracking.palmScoreThresholdRelaxed= tr.value("palmScoreThresholdRelaxed", 0.25f);
 	// "directml" is the name an earlier build saved for the GPU provider. It
 	// reads as "gpu", which the next save writes.
@@ -934,6 +935,7 @@ std::string AppConfig::toJsonString(const std::shared_ptr<const RetargetChains>&
 	j["tracking"]= {
 		{"flipHandedness", tracking.flipHandedness},
 		{"detectorIntervalFrames", tracking.detectorIntervalFrames},
+		{"freeSlotDetectorIntervalFrames", tracking.freeSlotDetectorIntervalFrames},
 		{"palmScoreThresholdRelaxed", tracking.palmScoreThresholdRelaxed},
 		{"onnxEp", tracking.onnxEp},
 	};

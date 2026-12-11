@@ -24,8 +24,11 @@ struct HandTrackingPipelineConfig
 	bool flipHandedness= true;
 
 	// run the palm detector at least every N frames even with 2 active slots
-	// (drift guard); it always runs when fewer than 2 slots are active
+	// (drift guard)
 	int detectorIntervalFrames= 30;
+	// with a slot free the palm detector runs every N frames. 1 is every
+	// frame. A camera whose body model seeds the hands can wait longer.
+	int freeSlotDetectorIntervalFrames= 1;
 
 	float palmScoreThreshold= 0.5f;     // mp_palmdet.py default
 	// Relaxed detection cutoff used while REACQUIRING: a slot is free AND a

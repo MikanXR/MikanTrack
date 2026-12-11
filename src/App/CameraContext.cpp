@@ -53,6 +53,7 @@ void CameraContext::configure(const AppConfig& config, int frontCameraIndex)
 		HandTrackingPipelineConfig pipelineConfig;
 		pipelineConfig.flipHandedness= config.tracking.flipHandedness;
 		pipelineConfig.detectorIntervalFrames= config.tracking.detectorIntervalFrames;
+		pipelineConfig.freeSlotDetectorIntervalFrames= config.tracking.freeSlotDetectorIntervalFrames;
 		pipelineConfig.palmScoreThresholdRelaxed= config.tracking.palmScoreThresholdRelaxed;
 		pipelineConfig.preferredEp= config.tracking.onnxEp;
 
@@ -75,6 +76,7 @@ void CameraContext::configure(const AppConfig& config, int frontCameraIndex)
 		HandTrackingPipelineConfig pipelineConfig= m_pipeline->getConfig();
 		pipelineConfig.flipHandedness= config.tracking.flipHandedness;
 		pipelineConfig.detectorIntervalFrames= config.tracking.detectorIntervalFrames;
+		pipelineConfig.freeSlotDetectorIntervalFrames= config.tracking.freeSlotDetectorIntervalFrames;
 		pipelineConfig.palmScoreThresholdRelaxed= config.tracking.palmScoreThresholdRelaxed;
 		m_pipeline->setConfig(pipelineConfig);
 	}

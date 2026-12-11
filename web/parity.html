@@ -83,7 +83,9 @@ async function runTake() {
 			log(`frame ${index + 1} of ${frames.length}, ${(trackMs / (index + 1)).toFixed(1)} ms a frame`);
 	}
 
-	const summary = { frames: frames.length, solved, trackMs: trackMs / frames.length, webgpu: tracker.webgpu, bodyModel };
+	const timings = await tracker.timings();
+	const runs = Object.fromEntries(timings.models.map((entry) => [entry.model, entry.runs]));
+	const summary = { frames: frames.length, solved, trackMs: trackMs / frames.length, webgpu: tracker.webgpu, bodyModel, runs };
 	await fetch('/take/result', { method: 'POST', body: new Blob(chunks) });
 	await fetch('/take/summary', { method: 'POST', body: JSON.stringify(summary) });
 	log('done ' + JSON.stringify(summary));

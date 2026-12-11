@@ -30,6 +30,7 @@ bool FrontCameraTracker::startup(const AppConfig& config, const std::string& mod
 	HandTrackingPipelineConfig pipelineConfig;
 	pipelineConfig.flipHandedness= m_config.tracking.flipHandedness;
 	pipelineConfig.detectorIntervalFrames= m_config.tracking.detectorIntervalFrames;
+	pipelineConfig.freeSlotDetectorIntervalFrames= m_config.tracking.freeSlotDetectorIntervalFrames;
 	pipelineConfig.palmScoreThresholdRelaxed= m_config.tracking.palmScoreThresholdRelaxed;
 	pipelineConfig.preferredEp= m_config.tracking.onnxEp;
 	pipelineConfig.modelDir= modelDir;
@@ -65,6 +66,7 @@ void FrontCameraTracker::setConfig(const AppConfig& config)
 	HandTrackingPipelineConfig pipelineConfig= m_pipeline.getConfig();
 	pipelineConfig.flipHandedness= m_config.tracking.flipHandedness;
 	pipelineConfig.detectorIntervalFrames= m_config.tracking.detectorIntervalFrames;
+	pipelineConfig.freeSlotDetectorIntervalFrames= m_config.tracking.freeSlotDetectorIntervalFrames;
 	pipelineConfig.palmScoreThresholdRelaxed= m_config.tracking.palmScoreThresholdRelaxed;
 	m_pipeline.setConfig(pipelineConfig);
 

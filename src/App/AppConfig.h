@@ -126,6 +126,7 @@ struct TrackingConfig
 {
 	bool flipHandedness= true;
 	int detectorIntervalFrames= 30;
+	int freeSlotDetectorIntervalFrames= 1;
 	// Relaxed palm-detection cutoff used while reacquiring a recently-lost
 	// hand (a slot is free + a slot died within ~1.5s). Recall when it
 	// matters, strict precision otherwise; fusion's gates absorb the extra
