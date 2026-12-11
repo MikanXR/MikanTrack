@@ -14,7 +14,8 @@
 // The protocol below is platform-neutral and lives in JoyconDevice.cpp. The
 // transport under it (open, write one output report, read one input report
 // with a timeout, close) is per platform: JoyconDeviceWin32.cpp over the
-// Windows HID API, JoyconDeviceLinux.cpp over a hidraw node.
+// Windows HID API, JoyconDeviceLinux.cpp over a hidraw node. macOS has none
+// yet, and JoyconDeviceMac.cpp opens nothing.
 //
 // Protocol (per dekuNukem/Nintendo_Switch_Reverse_Engineering):
 //   OUTPUT report 0x01: [0]=0x01 (report id) [1]=packet counter (wraps 0-F)

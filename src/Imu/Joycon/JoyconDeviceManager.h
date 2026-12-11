@@ -16,7 +16,8 @@
 // The enumeration is per platform: JoyconDeviceManagerWin32.cpp walks the
 // Windows HID interface class, JoyconDeviceManagerLinux.cpp walks the hidraw
 // nodes in sysfs. On Linux a node the user may not open is left out and
-// remembered as refused, with one warning per node.
+// remembered as refused, with one warning per node. macOS has no enumeration
+// yet, and JoyconDeviceManagerMac.cpp lists no controller.
 class JoyconDeviceManager : public IImuDeviceManager
 {
 public:

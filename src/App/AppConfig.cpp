@@ -384,8 +384,9 @@ static json cameraProfileToJson(const CameraProfile& profile)
 // -- AppConfig ----
 std::string AppConfig::getLegacyConfigFilePath()
 {
-	// The user's settings folder: Roaming AppData on Windows, the XDG config
-	// folder on Linux ($XDG_CONFIG_HOME, else ~/.config)
+	// The user's settings folder: Roaming AppData on Windows, Application
+	// Support in the user's Library on macOS, the XDG config folder on Linux
+	// ($XDG_CONFIG_HOME, else ~/.config)
 	std::filesystem::path configDir;
 #if defined(_WIN32)
 	PWSTR appDataPath= nullptr;
@@ -394,6 +395,10 @@ std::string AppConfig::getLegacyConfigFilePath()
 		configDir= std::filesystem::path(appDataPath) / "MikanTrack";
 		CoTaskMemFree(appDataPath);
 	}
+#elif defined(__APPLE__)
+	const char* home= std::getenv("HOME");
+	if (home != nullptr && home[0] != '\0')
+		configDir= std::filesystem::path(home) / "Library" / "Application Support" / "MikanTrack";
 #else
 	const char* xdgConfigHome= std::getenv("XDG_CONFIG_HOME");
 	const char* home= std::getenv("HOME");

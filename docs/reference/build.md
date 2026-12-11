@@ -6,16 +6,17 @@ How MikanTrack is configured and built: toolchain, dependency setup, the CMake t
 
 ## Toolchain
 
-MikanTrack builds on two platforms, x64 only:
+MikanTrack builds on three platforms:
 
-- Windows 10/11 with MSVC through Visual Studio 2026 or 2022.
-- Linux, with Ubuntu 24.04 and its system GCC 13 as the baseline, Ninja, single-config.
+- Windows 10/11 for x64, with MSVC through Visual Studio 2026 or 2022.
+- Linux for x64, with Ubuntu 24.04 and its system GCC 13 as the baseline, Ninja, single-config.
+- macOS 14 or newer for arm64, with the Xcode command line tools' Apple Clang, Ninja, single-config. This build has no app bundle yet and is run for the self-tests and the tools ([macos-port.md](../proposals/macos-port.md)).
 
 Details:
 
 - CMake 3.22 or newer (`cmake_minimum_required` in the root `CMakeLists.txt`, MikanCommon's own minimum). The `Visual Studio 18 2026` generator needs CMake 4.2 or newer.
-- The root `CMakeLists.txt` branches on `WIN32` and `CMAKE_SYSTEM_NAME STREQUAL "Linux"`, refuses any other platform, and on Windows refuses a compiler other than MSVC.
-- C++20 (`CMAKE_CXX_STANDARD 20`) with `GLM_ENABLE_EXPERIMENTAL` defined globally. On Windows `/MP /W3`, with `NOMINMAX`, `_CRT_SECURE_NO_WARNINGS` and `WIN32_LEAN_AND_MEAN` defined globally. On Linux `-Wall`, without `-Werror`. The project also enables the C language, solely for `thirdparty/tinyfiledialogs/tinyfiledialogs.c`.
+- The root `CMakeLists.txt` branches on `WIN32`, `APPLE` and `CMAKE_SYSTEM_NAME STREQUAL "Linux"`, refuses any other platform, and on Windows refuses a compiler other than MSVC.
+- C++20 (`CMAKE_CXX_STANDARD 20`) with `GLM_ENABLE_EXPERIMENTAL` defined globally. On Windows `/MP /W3`, with `NOMINMAX`, `_CRT_SECURE_NO_WARNINGS` and `WIN32_LEAN_AND_MEAN` defined globally. On Linux and macOS `-Wall`, without `-Werror`. The project also enables the C language, solely for `thirdparty/tinyfiledialogs/tinyfiledialogs.c`, and on macOS Objective-C++, solely for MikanCommon's AVFoundation capture backend.
 - The whole project is one file: a single `CMakeLists.txt` at the repo root configuring two targets, the static library `MikanTrackCore` and the executable `MikanTrack` that links it. There is no `cmake/` subtree of included modules.
 
 ---
@@ -32,6 +33,12 @@ The same three on Linux:
 
 1. `./InitialSetup.sh --apt` (see Linux setup below).
 2. `tools/GenerateProjectFiles_Linux.sh`: configures `build/` with Ninja.
+3. `cmake --build build --parallel`, which writes `build/bin/MikanTrack`.
+
+And on macOS:
+
+1. `./InitialSetup_macOS.sh --brew` (see macOS setup below).
+2. `tools/GenerateProjectFiles_macOS.sh`: configures `build/` with Ninja.
 3. `cmake --build build --parallel`, which writes `build/bin/MikanTrack`.
 
 ---
@@ -106,6 +113,39 @@ A Linux build runs on X11. GLEW loads GL through GLX, and the docked panels tear
 
 On X11 SDL draws the splash window's surface through a GL renderer of its own, and closing that window leaves no GL context current. `App::revealMainWindow` makes the main context current again after it closes the splash. Without that, the GL calls of the following frame go nowhere, and every glyph first drawn on that frame stays blank for the session.
 
+### macOS setup (`InitialSetup_macOS.sh`)
+
+`InitialSetup_macOS.sh` (run from the repo root) is the macOS counterpart. Like the Linux script it skips whatever is already present, and it fetches the same models, avatars, bench clips and `rtm_demo.jpg`. Its flags:
+
+- `--brew`: installs `cmake` and `ninja` with Homebrew first
+- `--clean`: removes `deps/` first, so every dependency is built again
+- `--skip-submodules`: leaves `thirdparty/` alone
+
+Homebrew supplies tools only. A Homebrew library is built for the macOS of the machine it was installed on, so every library the build links is built or unpacked into `deps/` for arm64 with a deployment target of macOS 14:
+
+| Dependency | Version | Location | Source |
+|---|---|---|---|
+| SDL2 | 2.30.10, shared | `deps/sdl2` | GitHub release source tarball, built by the script |
+| GLEW | 2.2.0, shared | `deps/glew` | GitHub release source tarball, built by the script from its `build/cmake` folder without the utilities |
+| OpenCV | 4.10.0, the Linux build's shared modules | `deps/opencv` | GitHub source tarball, built by the script with its own zlib, PNG and JPEG and with AVFoundation, FFmpeg and OpenCL off |
+| ONNX Runtime | 1.32.0, with the CoreML provider | `deps/onnxruntime` | GitHub release archive `onnxruntime-osx-arm64`, checked against a sha256 in the script |
+
+The libraries are installed with `@rpath` install names. OpenGL is the system's framework, SHA-256 comes from CommonCrypto, and AVFoundation decodes a camera's Motion-JPEG, so the build needs no OpenSSL and no libjpeg. ONNX Runtime is the version MikanXR's macOS build takes, the one MikanCommon's CoreML provider code is written against. Windows and Linux stay on 1.20.1.
+
+`tools/GenerateProjectFiles_macOS.sh` passes `CMAKE_OSX_DEPLOYMENT_TARGET` 14.0, `CMAKE_OSX_ARCHITECTURES` arm64 and `CMAKE_FIND_FRAMEWORK=LAST`, and `CMakeLists.txt` finds SDL2, GLEW and OpenCV by their paths under `deps/` with no search of the machine.
+
+The deployment target rules out a part of the C++ library: `std::from_chars` for a floating point value is marked unavailable before macOS 26, so `FaceService.cpp` parses its numbers with `strtof_l` in the C locale there.
+
+`src/Imu/ImuMountingMath.cpp` is compiled with `-fno-slp-vectorize` under an Apple Clang older than 21. Apple Clang 17, which Xcode 26 carries, at `-O3` returns NaN for the hinge axis of the two-motion mounting solve, and case (n) of `--test-imufilter` fails where it does. Apple Clang 21 compiles the file correctly, and the versions between the two are not measured.
+
+What a macOS build does not do yet:
+
+- No session takes the CoreML provider. `OnnxSession` leaves the GPU provider off on macOS, since CoreML can end the process on a graph it cannot build, so every session runs on the CPU provider until each model is known to build there.
+- The Joy-Con backend lists no controller: `JoyconDeviceMac.cpp` and `JoyconDeviceManagerMac.cpp` are stand-ins for an IOKit backend.
+- The AVFoundation capture backend is compiled in behind `VideoCaptureSystem` and has not been run against a camera, which needs an app bundle with a camera usage string.
+- The Oculus Lipsync SDK is left out, since its macOS library is built for x86_64 alone.
+- The settings folder is `~/Library/Application Support/MikanTrack`.
+
 ### Optional: the Oculus Lipsync SDK (`deps/OVRLipSyncNative`)
 
 The microphone mouth stage's Oculus LipSync model needs the Oculus Lipsync native SDK (OVRLipSync 1.61.0), a manual download from https://developer.oculus.com/downloads/package/oculus-lipsync-native/ under the Oculus SDK License. It sits behind the developer portal, so the setup script cannot fetch it, and its 40 MB DLL is not committed. Release builds are made with the SDK present, so `OVRLipSync.dll` ships beside the exe under that license. The release workflow reads the SDK from a private repository (see Release below). Unpack it so these exist:
@@ -133,16 +173,17 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 
 `CMakeLists.txt` fetches [MikanXR/MikanCommon](https://github.com/MikanXR/MikanCommon) with `FetchContent` at configure time, into `build/_deps/mikancommon-src`. It holds the sources shared with MikanXR and builds no library. Its `cmake/MikanCommonSources.cmake` sets file lists, and nine of them are compiled into the exe, the capture backend's chosen by platform:
 
-- `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `HashUtils`, `CudaDriverUtils`, `MemoryUtils.h`, linking `MIKAN_COMMON_UTILITY_LIBS` (`bcrypt` on Windows, `OpenSSL::Crypto` and the dynamic loader on Linux)
+- `MIKAN_COMMON_UTILITY_SOURCES`: `PathUtils`, `StringUtils`, `OSUtils`, `UsbDeviceIds`, `HashUtils`, `CudaDriverUtils`, `MemoryUtils.h`, linking `MIKAN_COMMON_UTILITY_LIBS` (`bcrypt` on Windows, `OpenSSL::Crypto` and the dynamic loader on Linux, nothing on macOS)
 - `MIKAN_COMMON_COREAPP_SOURCES`: `Logger`, `ThreadUtils`, `WorkerThread`, `MikanProfiler.h`
 - `MIKAN_COMMON_MATH_SOURCES`: `MathUtility`, `MathGLM`, `Transform.h`, compiled against the `thirdparty/glm` submodule
 - `MIKAN_COMMON_APP_SOURCES`: `FrameTimer`, `AutomationSocket`, `AutomationProtocol`
 - `MIKAN_COMMON_OPENCV_SOURCES`: `OpenCVFwd.h`, `MathOpenCV`, `MathTypeConversion`, `CameraMath`, compiled against the OpenCV under `deps/`
 - `MIKAN_COMMON_CALIBRATION_SOURCES`: `CalibrationPatternTypes.h`, the four calibration pattern finders and `MonoLensDistortionCalibrator`, compiled against the same pack and `thirdparty/nlohmann_json`
 - `MIKAN_COMMON_VIDEO_SOURCES`: the video device interfaces
-- `MIKAN_COMMON_ONNX_SOURCES`: `OnnxProviders`, the GPU execution provider `OnnxSession` tries first (DirectML on Windows, CUDA on Linux), compiled against the ONNX Runtime under `deps/` and linking `MIKAN_COMMON_ONNX_LIBS` (`dxgi` on Windows, the dynamic loader on Linux)
+- `MIKAN_COMMON_ONNX_SOURCES`: `OnnxProviders`, the GPU execution provider `OnnxSession` tries first (DirectML on Windows, CUDA on Linux, and CoreML on macOS, which `OnnxSession` does not try yet), compiled against the ONNX Runtime under `deps/` and linking `MIKAN_COMMON_ONNX_LIBS` (`dxgi` on Windows, the dynamic loader on Linux)
 - `MIKAN_COMMON_WMFVIDEO_SOURCES` on Windows: the Media Foundation capture backend
 - `MIKAN_COMMON_V4L2VIDEO_SOURCES` on Linux: the V4L2 capture backend, linking `MIKAN_COMMON_V4L2VIDEO_LIBS` (libjpeg)
+- `MIKAN_COMMON_AVFVIDEO_SOURCES` on macOS: the AVFoundation capture backend, its Objective-C++ files compiled with `-fobjc-arc`, linking `MIKAN_COMMON_AVFVIDEO_LIBS` (the system frameworks)
 
 The shared files expect the following of this repository, under `src/Utility` and `src/Math` or in `CMakeLists.txt`:
 
@@ -181,7 +222,7 @@ Both `GenerateProjectFiles_X64_VS*.bat` wrappers call `tools/GenerateProjectFile
 cmake -S . -B <release build dir> -G <generator> -A x64
 ```
 
-On Linux, `tools/GenerateProjectFiles_Linux.sh` runs `cmake -G Ninja` on `build/` with `CMAKE_BUILD_TYPE` at `RelWithDebInfo` (or the `CMAKE_BUILD_TYPE` environment variable's value) and `-DMIKANTRACK_TRACY=ON`, and passes its own arguments on to cmake. `MIKAN_BUILD_TREE` names another folder under the repo to configure in place of `build/`, and `MIKAN_COMMON_DIR` works as on Windows. A release configure passes `-DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF`.
+On Linux, `tools/GenerateProjectFiles_Linux.sh` runs `cmake -G Ninja` on `build/` with `CMAKE_BUILD_TYPE` at `RelWithDebInfo` (or the `CMAKE_BUILD_TYPE` environment variable's value) and `-DMIKANTRACK_TRACY=ON`, and passes its own arguments on to cmake. `MIKAN_BUILD_TREE` names another folder under the repo to configure in place of `build/`, and `MIKAN_COMMON_DIR` works as on Windows. A release configure passes `-DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF`. `tools/GenerateProjectFiles_macOS.sh` is the same script with the three macOS settings above added.
 
 An existing `build/` tree keeps the value it was configured with until the generation script, or `cmake -S . -B build -DMIKANTRACK_TRACY=ON`, runs again. With the option on, `TracyClient.cpp` joins the exe's sources and the target is compiled with `MIKAN_TRACY` (the definition the shared `MikanProfiler.h` tests), `TRACY_ENABLE`, `TRACY_ON_DEMAND`, `TRACY_ONLY_LOCALHOST`, `TRACY_NO_BROADCAST` and `TRACY_DATA_PORT` at 8286 (`MIKANTRACK_TRACY_PORT`). The port is the app's own because Tracy's default, 8086, goes to whichever program on the machine took it first, and a viewer pointed there reaches that program. With it off no Tracy header is included and no Tracy code is linked: `MikanProfiler.h` and `src/Render/ProfilerGpu.h` define their macros as empty. See [debugging.md](./debugging.md) for using it.
 
@@ -213,6 +254,8 @@ The executable target is `MikanTrack`, with the `WIN32` keyword on Windows. `WIN
 
 On Linux the binary is written to `build/bin/MikanTrack`. Its build run path is `$ORIGIN` plus the `deps/` library folders CMake adds for the OpenCV and ONNX Runtime it links, so the build tree runs in place. The link passes `--disable-new-dtags`, so the run path is a `DT_RPATH` rather than a `DT_RUNPATH`. The loader applies an executable's `DT_RPATH` to the dependencies of every library that carries no run path of its own, which the Linux release relies on (see Release below). The Windows resource script, the `WIN32` keyword and the Win32 link libraries are Windows only.
 
+On macOS the binary is also written to `build/bin/MikanTrack`, a plain executable with no bundle around it. CMake adds the `deps/` library folders to its build run path, so the build tree runs in place.
+
 Source collection is per-directory `file(GLOB ...)` (one glob per `src/<Dir>`, e.g. `APP_SRC`, `VISION_SRC`, `TESTS_SRC`). Because glob results are captured at configure time, adding a new `.cpp` file to an existing `src/<Dir>` requires re-running CMake configure (a generation script or the equivalent `cmake ..`) before it is picked up; Visual Studio's F5 build alone will not see it. A file in `CORE_SRC` is taken out of its folder's glob, so a new `.cpp` in a folder the core draws on (`Vision`, `Tracking`, `Osc`, `Face`, `FaceExpr`, `Audio`, `Avatar`) joins the app until it is added to `CORE_SRC`. Adding a whole new `src/<Dir>/` requires editing `CMakeLists.txt`: a new `file(GLOB ...)` line, adding that variable to the `add_executable` and `source_group` calls, and adding the directory to `target_include_directories`.
 
 OpenCV's Windows pack maps `MSVC_VERSION` to a runtime folder only up to 194x (VS2022), so under the VS2026 compiler its `OpenCVConfig.cmake` finds no binaries and configure fails. `CMakeLists.txt` presets `OpenCV_ARCH`/`OpenCV_RUNTIME` to `x64`/`vc16` for `MSVC_VERSION` 1950 and newer, the only runtime the pack ships.
@@ -231,7 +274,7 @@ The app icon and the splash image come from one folder holding `icon.ico`, `icon
 
 `branding/generic` is committed. `branding/official` is a gitignored checkout of the private `MikanXR/MikanBranding` repository, which holds the logo art. That art is trademark art and is never committed here, so a clone without access builds with the generic set. The checkout is not under `deps/`, which the setup script wipes and the release workflow caches. `CMakeLists.txt` prints the folder it resolved as `Branding:` at configure time and fails the configure when either file is missing. A checkout of the official set from before it carried `icon.png` falls back to the generic set on Linux, with a `Branding:` line that says so. `MIKAN_BRANDING_DIR` is a cache variable, so a `build/` tree keeps a passed folder until `cmake -S . -B build -UMIKAN_BRANDING_DIR` clears it.
 
-A Windows build takes `icon.ico` and `splash.png`, and a Linux build takes `icon.png` and `splash.png`. The configure fails when a file its platform takes is missing, so a branding folder used on Linux needs the PNG icon beside the `.ico`.
+A Windows build takes `icon.ico` and `splash.png`, and a Linux build takes `icon.png` and `splash.png`. A macOS build takes the files a Linux build takes and embeds them the same way. The configure fails when a file its platform takes is missing, so a branding folder used on Linux needs the PNG icon beside the `.ico`.
 
 On Windows both files are compiled into `MikanTrack.exe` through `src/winapp_resources.rc.in`, which CMake configures into the build tree: the icon as the exe's icon and the splash image as an `RCDATA` resource named `MIKAN_SPLASH`. Nothing is copied beside the exe, so the post-build copies and `tools/package.py` do not know about branding. `SplashWindow` (`src/App/SplashWindow.h`) decodes the resource and shows it in a borderless window from `SDL_Init` until the main window's first frame has presented.
 
@@ -245,9 +288,9 @@ A `POST_BUILD` custom command on the `MikanTrack` target:
 
 - On Windows, copies the SDL2, GLEW, ONNX Runtime, DirectML, and OpenCV (`opencv_world4100.dll`, or the `d` debug variant under a Debug config) runtime DLLs next to the exe.
 - On Windows, copies `OVRLipSync.dll` next to the exe when the optional Oculus Lipsync SDK is present.
-- On both platforms, `copy_directory`s `models/` and `resources/` into `<exe dir>/models` and `<exe dir>/resources`.
+- On every platform, `copy_directory`s `models/` and `resources/` into `<exe dir>/models` and `<exe dir>/resources`.
 
-A Linux build copies no library: the build run path finds them where they are.
+A Linux or macOS build copies no library: the build run path finds them where they are.
 
 `VS_DEBUGGER_WORKING_DIRECTORY` is set to the exe's own directory, which is the working directory Visual Studio's F5 launches with. This matters beyond the debugger: every model load path in the code is relative (`models/palm_detection.onnx`, `models/rtmpose_body.onnx`, ...), so the exe must be run with its current working directory set to the exe's directory. Running it with the repo root as the working directory silently fails to load models (or loads the wrong stale copy if the same exe was previously run correctly from its own directory).
 
@@ -255,12 +298,13 @@ A Linux build copies no library: the build run path finds them where they are.
 
 ## Continuous integration
 
-`.github/workflows/build.yml` runs on every pull request and on every push to `main`, unless the change touches only `docs/` and Markdown files. It has two jobs, and each builds the release configuration without the profiler client and then runs the self-tests through `tools/run_selftests.sh`:
+`.github/workflows/build.yml` runs on every pull request and on every push to `main`, unless the change touches only `docs/` and Markdown files. It has three jobs, and each builds the release configuration without the profiler client and then runs the self-tests through `tools/run_selftests.sh`:
 
 - `build-linux` on `ubuntu-24.04`, through `InitialSetup.sh --apt --skip-submodules` and `tools/GenerateProjectFiles_Linux.sh`
+- `build-macos` on `macos-15`, an Apple silicon runner, through `InitialSetup_macOS.sh --brew --skip-submodules` and `tools/GenerateProjectFiles_macOS.sh`. It also fails when the binary or a library under `deps/` links anything from Homebrew.
 - `build-windows` on the release workflow's runner image and generator, through `InitialSetup_x64.bat`
 
-Each job caches `deps/` and `models/` under the hash of its setup script, and the Windows job uses the release workflow's key, so the two share one entry. The jobs read no secret: they build with the generic branding and without the Oculus Lipsync SDK, so a pull request from a fork builds the same way. The runners have no GPU, so every ONNX session in the tests runs on the CPU provider, on Windows through the fallback from DirectML. Neither job opens a window or a camera.
+Each job caches `deps/` and `models/` under the hash of its setup script, and the Windows job uses the release workflow's key, so the two share one entry. The jobs read no secret: they build with the generic branding and without the Oculus Lipsync SDK, so a pull request from a fork builds the same way. The runners have no GPU, so every ONNX session in the tests runs on the CPU provider, on Windows through the fallback from DirectML. No job opens a window or a camera.
 
 ---
 

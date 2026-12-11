@@ -10,6 +10,8 @@
 #include "MikanWMFVideoDeviceManager.h"
 #include <Mfidl.h>
 #include <Mfapi.h>
+#elif defined(__APPLE__)
+#include "MikanAVFVideoDeviceManager.h"
 #else
 #include "MikanV4L2VideoDeviceManager.h"
 #endif
@@ -25,9 +27,12 @@
 
 // Small subclass that exposes the protected rebuildDeviceList() so the app
 // can force a manual device list refresh (normally it only runs on hotplug events).
-// The platform's capture backend: Media Foundation on Windows, V4L2 on Linux.
+// The platform's capture backend: Media Foundation on Windows, AVFoundation on
+// macOS, V4L2 on Linux.
 #if defined(_WIN32)
 using PlatformUsbVideoDeviceManager= MikanWMFVideoDeviceManager;
+#elif defined(__APPLE__)
+using PlatformUsbVideoDeviceManager= MikanAVFVideoDeviceManager;
 #else
 using PlatformUsbVideoDeviceManager= MikanV4L2VideoDeviceManager;
 #endif
