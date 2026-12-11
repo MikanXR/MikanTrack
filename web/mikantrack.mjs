@@ -31,7 +31,7 @@
 //                   to read the frame's pixels.
 //   wantLandmarks   fills info.landmarks with "x y v" per body landmark
 
-const DEFAULT_BODY_MODEL = 'rtmw_m_256_fp16.onnx';
+const DEFAULT_BODY_MODEL = 'rtmw_m_256_web_fp16.onnx';
 // How often a tracker with no video steps, in milliseconds
 const IDLE_STEP_MS = 33;
 
@@ -89,7 +89,7 @@ export async function createMikanTrack(options = {}) {
 	inference.postMessage({
 		type: 'init',
 		port: channel.port1,
-		ortUrl: options.ortUrl ?? new URL('ort/ort.all.min.mjs', baseUrl).href,
+		ortUrl: options.ortUrl ?? new URL('ort/ort.webgpu.min.mjs', baseUrl).href,
 		modelBase: options.modelBase ?? baseUrl,
 		webgpuModels: options.webgpuModels ?? [bodyModel],
 	}, [channel.port1]);

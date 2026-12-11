@@ -107,7 +107,7 @@ cmake --build build-web
 Builds `build-web/mikantrack_web.mjs` and `.wasm`.
 
 ```
-python tools/web_serve.py --models <folder holding rtmw_m_256_fp16.onnx>
+python tools/web_serve.py --models <folder holding rtmw_m_256_web_fp16.onnx>
 ```
 
 Serves `web/`, the module from `build-web/`, onnxruntime-web and the models on `http://127.0.0.1:8817/`, cross-origin isolated. `test.html` (the default page) tracks a webcam and shows the landmarks, the frame rate, the tracker's time per frame and the datagram rate, and drives the mouth from the microphone. `--models` may repeat, then `deps-web/models/` and `models/` are searched. `--release <folder>` serves a release folder alone, as a host would.

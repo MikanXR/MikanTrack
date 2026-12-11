@@ -22,4 +22,4 @@ This folder is the MikanTrack tracker built for a browser (https://github.com/Mi
 ## Models (`models/`)
 
 - `palm_detection.onnx`, `hand_landmark.onnx` and `person_detection.onnx`: the MediaPipe hand models and person detector (Apache-2.0, Google) in their OpenCV Zoo ONNX conversions (https://github.com/opencv/opencv_zoo, Apache-2.0): palm_detection_mediapipe_2023feb, handpose_estimation_mediapipe_2023feb and person_detection_mediapipe_2023mar.
-- `rtmw_m_256_fp16.onnx`: RTMW-m (Apache-2.0, OpenMMLab, https://github.com/open-mmlab/mmpose), the model rtmw-dw-l-m_simcc-cocktail14_270e-256x192 from the MMPose model zoo with its weights converted to half precision.
+- `rtmw_m_256_web_fp16.onnx`: RTMW-m (Apache-2.0, OpenMMLab, https://github.com/open-mmlab/mmpose), the model rtmw-dw-l-m_simcc-cocktail14_270e-256x192 from the MMPose model zoo at a batch of one, with its head's two 7x7 convolutions rewritten as a gather and a matrix multiply that compute the same values, and its weights converted to half precision.
