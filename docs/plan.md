@@ -81,6 +81,7 @@ The living plan: what is in flight now, what comes next, and the open questions.
 
 ## Next
 
+- [ ] macOS port, phased in [macos-port.md](./proposals/macos-port.md). The goal is `MikanTrack.app` for arm64 on Apple's OpenGL 4.1, with AVFoundation capture, ONNX on CoreML, the Joy-Con IMUs, and a notarized download. No phase has started. It starts from `main` once `tracker-core` has merged. Phase 1 is the headless build with a `build-macos` CI job.
 - [ ] Live-verify the IMU stage's Grant Access on a Linux machine with no Joy-Con udev rule installed: the stage reading no access with the controller's name, the real `pkexec` prompt, a cancel returning to the button, a success writing `/etc/udev/rules.d/70-mikantrack-joycon.rules` with mode 0644, and the Joy-Con opening with no restart. Proven so far only through `--test-pipeline-model`, `--test-deviceaccess` and a read of the code.
 - [ ] The IMU service adopts its discovery results only on vision iterations that carry a camera frame, so with no camera streaming a connected controller is never picked up and the access notice for a refused one never shows. Adopt them on a timer of the service's own.
 - [ ] The guided setup's camera step clears a slot whose camera dropped off USB and says nothing, so OK stays disabled with no reason shown. Seen on Linux when a C920 re-enumerated mid-step. Name the camera that went away.
