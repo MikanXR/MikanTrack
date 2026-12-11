@@ -36,13 +36,12 @@ static const Ort::MemoryInfo& getCpuMemoryInfo()
 	return s_memoryInfo;
 }
 
-// Whether a session asked to run on the GPU tries the platform's provider. CoreML can end
-// the process inside the system's compiler on a graph it cannot build, with nothing thrown
-// to fall back from, so no model takes it until it is known to build there.
+// Whether the platform's GPU provider compiles a graph for its device, and so is attached
+// only for a model that allows it
 #if defined(__APPLE__)
-static constexpr bool k_bGpuProviderAllowed= false;
+static constexpr bool k_bGpuProviderCompiles= true;
 #else
-static constexpr bool k_bGpuProviderAllowed= true;
+static constexpr bool k_bGpuProviderCompiles= false;
 #endif
 
 OnnxSession::OnnxSession()= default;
@@ -58,7 +57,8 @@ bool OnnxSession::isGpuProvider(const char* activeEp)
 	return activeEp != nullptr && std::strcmp(activeEp, OnnxProviders::getGpuProviderName()) == 0;
 }
 
-bool OnnxSession::create(const std::string& modelPath, const std::string& preferredEp)
+bool OnnxSession::create(const std::string& modelPath, const std::string& preferredEp,
+						 const OnnxCompiledProviderConfig& compiledProvider)
 {
 	// ONNX Runtime takes the path in the platform's native character type
 	// (ORTCHAR_T), which is the one std::filesystem::path stores
@@ -70,16 +70,21 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 	m_activeEp= "none";
 	m_modelPath= modelPath;
 
-	if (preferredEp == "gpu" && k_bGpuProviderAllowed)
+	if (preferredEp == "gpu" && (!k_bGpuProviderCompiles || compiledProvider.bAllowed))
 	{
 		try
 		{
 			Ort::SessionOptions sessionOptions;
 			sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-			// Adds the session options the provider requires along with it
-			OnnxProviders::appendGpuProvider(sessionOptions);
+			// The environment exists before the provider is attached, which CoreML needs
+			Ort::Env& env= getSharedEnv();
 
-			m_runtime->session= std::make_unique<Ort::Session>(getSharedEnv(), nativePath.c_str(), sessionOptions);
+			OnnxProviders::GpuProviderConfig providerConfig;
+			providerConfig.compiledModelCacheDirectory= compiledProvider.cacheDirectory;
+			// Adds the session options the provider requires along with it
+			OnnxProviders::appendGpuProvider(sessionOptions, providerConfig);
+
+			m_runtime->session= std::make_unique<Ort::Session>(env, nativePath.c_str(), sessionOptions);
 			m_activeEp= OnnxProviders::getGpuProviderName();
 		}
 		catch (const std::exception& e)

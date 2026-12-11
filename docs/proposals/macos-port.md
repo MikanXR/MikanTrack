@@ -1,6 +1,6 @@
 # Proposal: macOS port
 
-The decisions below are accepted and phase 1 is in. This document records the goal of the macOS port, the decisions it rests on, the assumptions made while drafting, what each phase delivers, and what is deferred. The build as it stands is described in [build.md](../reference/build.md).
+The decisions below are accepted and phases 1 and 2 are in. This document records the goal of the macOS port, the decisions it rests on, the assumptions made while drafting, what each phase delivers, and what is deferred. The build as it stands is described in [build.md](../reference/build.md).
 
 ## Goal
 
@@ -89,8 +89,6 @@ These are steps for the maintainer, outside the port's own changes.
 
 ## What macOS does not have yet
 
-- **Inference.** `OnnxSession` leaves the CoreML provider off, so every session runs on the CPU provider.
-
 - **Capture.** The AVFoundation backend is compiled in behind `VideoCaptureSystem` and has not been run against a camera.
 
 - **Joy-Con.** `JoyconDevice` and `JoyconDeviceManager` have Win32 and Linux implementations, and stand-ins on macOS that list no controller.
@@ -121,10 +119,7 @@ Each phase lands on `main` and ends with the self-tests passing on Windows, on t
 
 1. **Headless build.** In. `MikanTrack` builds on macOS 14 or newer for arm64, `tools/run_selftests.sh` passes on the CPU provider, and the `build-macos` CI job enforces it ([build.md](../reference/build.md)).
 
-2. **ONNX on CoreML.** Done when the five models run with CoreML and CPU fallback, each compared against a CPU-only run for output and time, with any model that loses pinned to the CPU, and the measured frame times recorded in `LEARNINGS.md`.
-	- which of the five graphs CoreML builds, found one model at a time in a process of its own
-	- the time a session takes to load, since CoreML compiles a model when it first sees it
-	- a replay of a recorded take, for the frame time of the whole vision loop
+2. **ONNX on CoreML.** In. The two pose models run on CoreML and the three MediaPipe-derived models, which CoreML's compiler refuses, stay on the CPU provider. The measurements are in section 41 of `LEARNINGS.md`.
 
 3. **Windowed app.** Done when `MikanTrack.app` starts from Finder on a Retina display, a USB camera runs the intrinsics wizard, hands track with the video shown, VMC reaches a receiver, and the microphone drives the mouth.
 	- the app bundle, its icon, and its resource and model paths
@@ -151,6 +146,7 @@ Each phase lands on `main` and ends with the self-tests passing on Windows, on t
 Each enters [plan.md](../plan.md) when its phase lands.
 
 - The Oculus LipSync mouth model on macOS, if a later SDK ships an arm64 library.
+- CoreML's compiled models kept between sessions, which is in [plan.md](../plan.md).
 - A Steam depot and a macOS MikanLauncher.
 - Usage strings in Japanese, which need an `InfoPlist.strings` per language in the bundle.
 - A Metal or Vulkan renderer, taken up if Apple removes OpenGL.

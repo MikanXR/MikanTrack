@@ -140,7 +140,8 @@ bool OnnxSession::isGpuProvider(const char* activeEp)
 	return activeEp != nullptr && std::strcmp(activeEp, "WebGPU") == 0;
 }
 
-bool OnnxSession::create(const std::string& modelPath, const std::string& preferredEp)
+bool OnnxSession::create(const std::string& modelPath, const std::string& preferredEp,
+						 const OnnxCompiledProviderConfig&)
 {
 	m_runtime= nullptr;
 	m_outputs.clear();

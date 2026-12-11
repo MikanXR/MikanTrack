@@ -11,7 +11,7 @@
 // Frames are only present when raw frame recording was turned on for that
 // session (opt-in, off by default).
 //
-// usage: --replay-bodypose <recording.jsonl> [camera] [rtmpose|rtmw3d] [divider=<n>]
+// usage: --replay-bodypose <recording.jsonl> [camera] [rtmpose|rtmw3d] [divider=<n>] [ep=gpu|cpu]
 //
 // The camera defaults to the first one the recorded project's mode runs body
 // pose on (a front-camera take's front camera). The backend defaults to the one
@@ -65,7 +65,7 @@ static int runReplayBodyPose(const TestArgs& args)
 	if (args.empty())
 	{
 		MIKAN_LOG_ERROR("replay-bodypose")
-			<< "usage: --replay-bodypose <recording.jsonl> [cameraIndex] [rtmpose|rtmw3d] [divider=<n>]";
+			<< "usage: --replay-bodypose <recording.jsonl> [cameraIndex] [rtmpose|rtmw3d] [divider=<n>] [ep=gpu|cpu]";
 		return 1;
 	}
 
@@ -73,10 +73,13 @@ static int runReplayBodyPose(const TestArgs& args)
 	int requestedCamera= -1;
 	std::string requestedBackend;
 	int frameDivider= 1;
+	std::string preferredEp= "gpu";
 	for (size_t i= 1; i < args.size(); ++i)
 	{
 		if (args[i] == "rtmpose" || args[i] == "rtmw3d")
 			requestedBackend= args[i];
+		else if (args[i].rfind("ep=", 0) == 0)
+			preferredEp= args[i].substr(3);
 		else if (args[i].rfind("divider=", 0) == 0)
 			frameDivider= std::max(atoi(args[i].c_str() + 8), 1);
 		else
@@ -132,7 +135,7 @@ static int runReplayBodyPose(const TestArgs& args)
 	}
 
 	BodyPoseTracker tracker;
-	if (!tracker.load("models", "gpu", trackerConfig))
+	if (!tracker.load("models", preferredEp, trackerConfig))
 	{
 		MIKAN_LOG_ERROR("replay-bodypose") << "Failed to load the body pose models";
 		return 1;

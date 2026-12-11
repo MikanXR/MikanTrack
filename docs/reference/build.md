@@ -138,9 +138,11 @@ The deployment target rules out a part of the C++ library: `std::from_chars` for
 
 `src/Imu/ImuMountingMath.cpp` is compiled with `-fno-slp-vectorize` under an Apple Clang older than 21. Apple Clang 17, which Xcode 26 carries, at `-O3` returns NaN for the hinge axis of the two-motion mounting solve, and case (n) of `--test-imufilter` fails where it does. Apple Clang 21 compiles the file correctly, and the versions between the two are not measured.
 
+On macOS the GPU provider is CoreML, and a model takes it only when its class says so through `OnnxCompiledProviderConfig` (`src/Vision/OnnxSession.h`), since CoreML can end the process on a graph it cannot build. The two pose models take it. The three MediaPipe-derived models stay on the CPU provider, where each runs in 2 to 4 ms: CoreML's compiler refuses their graphs. `--onnx-probe` measures one model on both providers ([commands.md](./commands.md)).
+
 What a macOS build does not do yet:
 
-- No session takes the CoreML provider. `OnnxSession` leaves the GPU provider off on macOS, since CoreML can end the process on a graph it cannot build, so every session runs on the CPU provider until each model is known to build there.
+- CoreML's compiled models are not kept between sessions, so each session compiles the pose model it loads again.
 - The Joy-Con backend lists no controller: `JoyconDeviceMac.cpp` and `JoyconDeviceManagerMac.cpp` are stand-ins for an IOKit backend.
 - The AVFoundation capture backend is compiled in behind `VideoCaptureSystem` and has not been run against a camera, which needs an app bundle with a camera usage string.
 - The Oculus Lipsync SDK is left out, since its macOS library is built for x86_64 alone.
@@ -180,7 +182,7 @@ Then rerun `GenerateProjectFiles_X64_VS2022.bat`. CMake detects `Include/OVRLipS
 - `MIKAN_COMMON_OPENCV_SOURCES`: `OpenCVFwd.h`, `MathOpenCV`, `MathTypeConversion`, `CameraMath`, compiled against the OpenCV under `deps/`
 - `MIKAN_COMMON_CALIBRATION_SOURCES`: `CalibrationPatternTypes.h`, the four calibration pattern finders and `MonoLensDistortionCalibrator`, compiled against the same pack and `thirdparty/nlohmann_json`
 - `MIKAN_COMMON_VIDEO_SOURCES`: the video device interfaces
-- `MIKAN_COMMON_ONNX_SOURCES`: `OnnxProviders`, the GPU execution provider `OnnxSession` tries first (DirectML on Windows, CUDA on Linux, and CoreML on macOS, which `OnnxSession` does not try yet), compiled against the ONNX Runtime under `deps/` and linking `MIKAN_COMMON_ONNX_LIBS` (`dxgi` on Windows, the dynamic loader on Linux)
+- `MIKAN_COMMON_ONNX_SOURCES`: `OnnxProviders`, the GPU execution provider `OnnxSession` tries first (DirectML on Windows, CUDA on Linux, and CoreML on macOS for the models that allow it), compiled against the ONNX Runtime under `deps/` and linking `MIKAN_COMMON_ONNX_LIBS` (`dxgi` on Windows, the dynamic loader on Linux)
 - `MIKAN_COMMON_WMFVIDEO_SOURCES` on Windows: the Media Foundation capture backend
 - `MIKAN_COMMON_V4L2VIDEO_SOURCES` on Linux: the V4L2 capture backend, linking `MIKAN_COMMON_V4L2VIDEO_LIBS` (libjpeg)
 - `MIKAN_COMMON_AVFVIDEO_SOURCES` on macOS: the AVFoundation capture backend, its Objective-C++ files compiled with `-fobjc-arc`, linking `MIKAN_COMMON_AVFVIDEO_LIBS` (the system frameworks)
