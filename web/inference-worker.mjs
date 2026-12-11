@@ -7,6 +7,7 @@
 //
 // Messages on the worker itself, from the page:
 //   { type: 'init', port, ortUrl, modelBase, webgpuModels }
+//   { type: 'timings' }          answered with every model's runs and their time
 // Messages on the port, from the tracker worker:
 //   { type: 'memory', memory }   the tracker module's WebAssembly.Memory
 //   <number>                     the address of a request block
@@ -72,7 +73,7 @@ async function createSession(block) {
 		name,
 		shape: (metadata?.[index]?.shape ?? []).map((dimension) => (typeof dimension === 'number' ? dimension : -1)),
 	}));
-	sessions.set(block[SESSION_ID], { session, last: null });
+	sessions.set(block[SESSION_ID], { session, last: null, model: fileName, provider, runs: 0, runMs: 0 });
 	writeReply(block, JSON.stringify({
 		ep: provider,
 		inputs: describe(session.inputNames, session.inputMetadata),
@@ -123,8 +124,13 @@ async function handleRequest(blockPtr) {
 		} else if (entry === undefined) {
 			throw new Error(`no session ${block[SESSION_ID]}`);
 		} else if (op === OP_RUN) {
+			// A run's time as the tracker waits for it: the model and its
+			// outputs' copy
+			const started = performance.now();
 			await runSession(block, entry);
 			state = copyOutputs(words(blockPtr), entry);
+			entry.runs++;
+			entry.runMs += performance.now() - started;
 		} else if (op === OP_FETCH) {
 			state = copyOutputs(block, entry);
 		} else if (op === OP_RELEASE) {
@@ -142,6 +148,15 @@ async function handleRequest(blockPtr) {
 
 self.onmessage = async (event) => {
 	const message = event.data;
+	if (message.type === 'timings') {
+		self.postMessage({
+			type: 'timings',
+			models: Array.from(sessions.values(), (entry) => ({
+				model: entry.model, provider: entry.provider, runs: entry.runs, runMs: entry.runMs,
+			})),
+		});
+		return;
+	}
 	if (message.type !== 'init')
 		return;
 	try {

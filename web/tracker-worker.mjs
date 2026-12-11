@@ -60,6 +60,7 @@ function readPixels(image) {
 }
 
 function pushFrame(message) {
+	const readStarted = performance.now();
 	const pixels = message.image !== undefined ? readPixels(message.image) : message;
 	const byteCount = pixels.width * pixels.height * 4;
 	if (byteCount > frameCapacity) {
@@ -72,16 +73,18 @@ function pushFrame(message) {
 
 	const started = performance.now();
 	const packetCount = Module._mikanTrackPushFrame(framePtr, pixels.width, pixels.height, message.timestampMs);
-	postDatagrams(message, packetCount, performance.now() - started);
+	postDatagrams(message, packetCount, performance.now() - started, started - readStarted);
 }
 
 function pushIdle(message) {
 	const started = performance.now();
 	const packetCount = Module._mikanTrackPushIdle(message.timestampMs);
-	postDatagrams(message, packetCount, performance.now() - started);
+	postDatagrams(message, packetCount, performance.now() - started, 0);
 }
 
-function postDatagrams(message, packetCount, trackMs) {
+// trackMs is the tracker's time on the frame, and readMs the time it took to
+// read the frame's pixels and hand them to the module before that
+function postDatagrams(message, packetCount, trackMs, readMs) {
 	// Copies: the module reuses the datagrams' bytes on the next frame
 	const packets = [];
 	for (let index = 0; index < packetCount; ++index)
@@ -93,6 +96,7 @@ function postDatagrams(message, packetCount, trackMs) {
 		solved: Module._mikanTrackLastFrameSolved() !== 0,
 		landmarks: message.wantLandmarks ? Module.UTF8ToString(Module._mikanTrackBodyLandmarks()) : '',
 		trackMs,
+		readMs,
 	}, packets.map((packet) => packet.buffer));
 }
 

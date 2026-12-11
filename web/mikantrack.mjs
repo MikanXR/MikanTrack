@@ -26,7 +26,9 @@
 //   bodyModel       the whole-body model's file name
 //   webgpuModels    the model files that run on WebGPU where the browser has it
 //   onDatagrams(packets, info)  one call per frame: packets is an array of Uint8Array,
-//                   each a complete OSC bundle. info: { id, solved, landmarks, trackMs }.
+//                   each a complete OSC bundle. info: { id, solved, landmarks, trackMs,
+//                   readMs }: the tracker's time on the frame, and before it the time
+//                   to read the frame's pixels.
 //   wantLandmarks   fills info.landmarks with "x y v" per body landmark
 
 const DEFAULT_BODY_MODEL = 'rtmw_m_256_fp16.onnx';
@@ -56,6 +58,7 @@ export async function createMikanTrack(options = {}) {
 		waiting.set(type, { resolve, reject, worker });
 	});
 	let onFrameDone = null;
+	const totals = { frames: 0, trackMs: 0, readMs: 0 };
 	const onMessage = (event) => {
 		const message = event.data;
 		if (message.type === 'error') {
@@ -66,6 +69,9 @@ export async function createMikanTrack(options = {}) {
 			return;
 		}
 		if (message.type === 'datagrams') {
+			totals.frames++;
+			totals.trackMs += message.trackMs;
+			totals.readMs += message.readMs;
 			options.onDatagrams?.(message.packets, message);
 			onFrameDone?.(message);
 			return;
@@ -180,6 +186,17 @@ export async function createMikanTrack(options = {}) {
 
 		pushFrame,
 		pushIdle,
+
+		// What the frames have cost since the tracker was made, as running
+		// totals a caller differences over its own window: { frames, trackMs,
+		// readMs, models }, and per model its file, its provider ('WebGPU' or
+		// 'WASM'), its runs and runMs, the time the tracker waited on them
+		async timings() {
+			const reply = expect(inference, 'timings');
+			inference.postMessage({ type: 'timings' });
+			const { models } = await reply;
+			return { ...totals, models };
+		},
 
 		// Tracks a playing video element: each of its frames goes to the
 		// tracker unless the last one is still in it
