@@ -247,9 +247,9 @@ Configured with Emscripten's toolchain, the same `CMakeLists.txt` builds two tar
 
 - `deps-web/emsdk`: the Emscripten SDK at 5.0.6
 - `deps-web/opencv`: OpenCV 4.10.0's `core`, `imgproc` and `calib3d` (with `flann` and `features2d`, which `calib3d` needs) as static libraries, with no image codecs and no parallel framework
-- `deps-web/onnxruntime-web`: the module and WebAssembly files of onnxruntime-web 1.31.1 from the npm registry, and its license text
+- `deps-web/onnxruntime-web`: the module and WebAssembly files of onnxruntime-web 1.31.1 from the npm registry, and its license text. The module is `ort.webgpu.min.mjs`, the build whose WebGPU provider is compiled into its WebAssembly (`ort-wasm-simd-threaded.asyncify`), which runs the whole-body model in about two thirds of the time the `ort.all` build takes and the small models on the WASM provider at the same speed
 
-`tools/web_models.py` adds `deps-web/models`: RTMW-m as OpenMMLab exports it (`rtmw_m_256.onnx`, 123 MB) and its half-precision conversion (`rtmw_m_256_fp16.onnx`, 61.5 MB), the model a release ships. The conversion keeps the inputs and outputs as 32-bit floats and is checked against the original on random inputs.
+`tools/web_models.py` adds `deps-web/models`: RTMW-m as OpenMMLab exports it (`rtmw_m_256.onnx`, 123 MB) and the model a release ships (`rtmw_m_256_web_fp16.onnx`, 61.6 MB): the same model at a batch of one, with its head's two 7x7 convolutions rewritten and its weights at half precision. Those two convolutions, which make the 133 keypoint channels, took two thirds of the model's GPU time under onnxruntime-web's WebGPU provider, so each is rewritten as what it computes: the 7x7 patch around every cell gathered into a row, and one matrix multiply of the rows by the weights. The conversion keeps the inputs and outputs as 32-bit floats and is checked against the original on random inputs. The rewritten model at half precision gives wrong keypoints under the `ort.all` build's WebGPU provider, so it ships only with the build below.
 
 `web/` holds the scripts that run the module in a page: `mikantrack.mjs` (the page's loader), `tracker-worker.mjs`, `inference-worker.mjs`, `audio-worklet.js`, `test.html` and `parity.html`, and `NOTICE.md`, the third-party notice a release carries.
 

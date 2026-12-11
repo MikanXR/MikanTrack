@@ -127,9 +127,9 @@ void HandTrackingPipeline::process(const cv::Mat& bgrFrame, TrackingFrameResult&
 	// detector run it would have made redundant. The count above stays where
 	// it is: a slot LOSS still has to arm the relaxed reacquisition window,
 	// whether or not a seed refills it in the same frame.
-	const bool runDetector=
-		countActiveSlots() < 2 ||
-		m_framesSinceDetector >= std::max(m_config.detectorIntervalFrames, 1);
+	const bool runDetector= countActiveSlots() < 2
+		? m_framesSinceDetector + 1 >= std::max(m_config.freeSlotDetectorIntervalFrames, 1)
+		: m_framesSinceDetector >= std::max(m_config.detectorIntervalFrames, 1);
 	if (runDetector)
 		runPalmDetectionStage(bgrFrame, outResult);
 	else

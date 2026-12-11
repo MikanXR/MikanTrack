@@ -40,9 +40,9 @@ WEB_FILES = ["mikantrack.mjs", "tracker-worker.mjs", "inference-worker.mjs", "au
 MODULE_FILES = ["mikantrack_web.mjs", "mikantrack_web.wasm"]
 # The module the inference worker imports, and the build it loads for both
 # the WebGPU and the WASM provider
-ORT_FILES = ["ort.all.min.mjs", "ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"]
+ORT_FILES = ["ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"]
 SMALL_MODELS = ["palm_detection.onnx", "hand_landmark.onnx", "person_detection.onnx"]
-BODY_MODEL = "rtmw_m_256_fp16.onnx"
+BODY_MODEL = "rtmw_m_256_web_fp16.onnx"
 
 
 def fail(message):

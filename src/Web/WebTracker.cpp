@@ -38,16 +38,11 @@ std::vector<std::vector<uint8_t>> s_packets;
 cv::Mat s_bgrFrame;
 std::string s_landmarkText;
 
-// The lens: the shipped webcam table when the worker has handed it over, what
-// the tracker's lens came from, and the maps that take the lens's distortion
-// out of each frame when it has any
+// The lens: the shipped webcam table when the worker has handed it over, and
+// what the tracker's lens came from
 WebcamIntrinsicsTable s_webcamTable;
 nlohmann::json s_lens;
 std::string s_lensText;
-bool s_bUndistort= false;
-cv::Mat s_undistortMapX;
-cv::Mat s_undistortMapY;
-cv::Mat s_undistortedFrame;
 std::string s_neutralText;
 
 // The mouth: the microphone's samples through the chain the desktop's audio
@@ -75,7 +70,7 @@ void resetMouth(const AudioConfig& audio)
 	s_visemes= VisemeWeights{};
 }
 
-// The lens's diagonal field of view in degrees, of the undistorted frame
+// The lens's diagonal field of view in degrees
 double lensDiagonalFovDegrees(const MikanMonoIntrinsics& intrinsics)
 {
 	const double focalLength= (intrinsics.undistorted_camera_matrix.x0 + intrinsics.undistorted_camera_matrix.y1) * 0.5;
@@ -85,22 +80,13 @@ double lensDiagonalFovDegrees(const MikanMonoIntrinsics& intrinsics)
 	return 2.0 * std::atan(halfDiagonal / focalLength) * 180.0 / 3.14159265358979323846;
 }
 
-// The maps for a lens with distortion, and none for a pinhole
-void makeUndistortMaps(const MikanMonoIntrinsics& intrinsics, int frameWidth, int frameHeight)
+// The lens as a pinhole of its own focal length and center. The tracker
+// takes each frame as the camera made it: resampling a whole frame costs more
+// time than the distortion of a webcam's lens costs one camera's tracking.
+void dropDistortion(MikanMonoIntrinsics& intrinsics)
 {
-	const MikanDistortionCoefficients& d= intrinsics.distortion_coefficients;
-	s_bUndistort= d.k1 != 0.0 || d.k2 != 0.0 || d.k3 != 0.0 || d.k4 != 0.0 || d.k5 != 0.0 || d.k6 != 0.0 ||
-		d.p1 != 0.0 || d.p2 != 0.0;
-	if (!s_bUndistort)
-		return;
-	const MikanMatrix3d& distorted= intrinsics.distorted_camera_matrix;
-	const MikanMatrix3d& undistorted= intrinsics.undistorted_camera_matrix;
-	const cv::Matx33d distortedMatrix(distorted.x0, 0.0, distorted.z0, 0.0, distorted.y1, distorted.z1, 0.0, 0.0, 1.0);
-	const cv::Matx33d undistortedMatrix(undistorted.x0, 0.0, undistorted.z0, 0.0, undistorted.y1, undistorted.z1, 0.0,
-										0.0, 1.0);
-	const cv::Matx<double, 8, 1> coefficients(d.k1, d.k2, d.p1, d.p2, d.k3, d.k4, d.k5, d.k6);
-	cv::initUndistortRectifyMap(distortedMatrix, coefficients, cv::noArray(), undistortedMatrix,
-								cv::Size(frameWidth, frameHeight), CV_32FC1, s_undistortMapX, s_undistortMapY);
+	intrinsics.distortion_coefficients= MikanDistortionCoefficients{};
+	intrinsics.undistorted_camera_matrix= intrinsics.distorted_camera_matrix;
 }
 
 void initLog()
@@ -156,6 +142,10 @@ EMSCRIPTEN_KEEPALIVE int mikanTrackCreate(const char* configJson, int frameWidth
 	// One provider preference for every model: the inference worker picks
 	// each model's provider from its own table
 	config.tracking.onnxEp= "gpu";
+	// The whole-body model's hands seed the hand slots, so the palm detector
+	// keeps its drift-guard pace with a slot free: a run of it on the WASM
+	// provider costs half of what the whole-body model does
+	config.tracking.freeSlotDetectorIntervalFrames= config.tracking.detectorIntervalFrames;
 
 	IntrinsicsConfig& lens= config.camera((size_t)config.frontCamera.cameraIndex).intrinsics;
 	s_lens= nlohmann::json{{"source", "project"}};
@@ -181,8 +171,8 @@ EMSCRIPTEN_KEEPALIVE int mikanTrackCreate(const char* configJson, int frameWidth
 		lens.source= eIntrinsicsSource::Nominal;
 		s_lens= nlohmann::json{{"source", "nominal"}};
 	}
+	dropDistortion(lens.intrinsics);
 	s_lens["diagonalFovDegrees"]= lensDiagonalFovDegrees(lens.intrinsics);
-	makeUndistortMaps(lens.intrinsics, frameWidth, frameHeight);
 
 	std::unique_ptr<FrontCameraTracker> tracker= std::make_unique<FrontCameraTracker>();
 	if (!tracker->startup(config, modelDir != nullptr ? modelDir : "", bodyModelFile != nullptr ? bodyModelFile : ""))
@@ -257,19 +247,13 @@ EMSCRIPTEN_KEEPALIVE int mikanTrackPushFrame(const uint8_t* rgba, int width, int
 		return 0;
 	const cv::Mat rgbaFrame(height, width, CV_8UC4, const_cast<uint8_t*>(rgba));
 	cv::cvtColor(rgbaFrame, s_bgrFrame, cv::COLOR_RGBA2BGR);
-	// The tracker takes an undistorted frame. The maps are for the frame size
-	// the tracker was made at.
-	const bool bUndistort= s_bUndistort && s_undistortMapX.cols == width && s_undistortMapX.rows == height;
-	if (bUndistort)
-		cv::remap(s_bgrFrame, s_undistortedFrame, s_undistortMapX, s_undistortMapY, cv::INTER_LINEAR,
-				  cv::BORDER_CONSTANT);
 
 	// The mouth frame due at this frame's time, held until the next is due
 	MouthChainFrame mouthFrame;
 	if (s_bMouthActive && s_mouthPacer.poll(timestampMs, mouthFrame))
 		s_visemes= mouthFrame.frame.weights;
 	s_tracker->setVisemes(s_bMouthActive ? &s_visemes : nullptr);
-	s_tracker->processFrame(bUndistort ? s_undistortedFrame : s_bgrFrame, timestampMs, s_packets);
+	s_tracker->processFrame(s_bgrFrame, timestampMs, s_packets);
 	return (int)s_packets.size();
 }
 

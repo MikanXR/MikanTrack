@@ -28,6 +28,9 @@ from pathlib import Path
 EMSDK_VERSION = "5.0.6"
 OPENCV_TAG = "4.10.0"
 ORT_WEB_VERSION = "1.31.1"
+# The module the inference worker imports: the build whose WebGPU provider is
+# compiled into its WebAssembly
+ORT_WEB_MODULE = "ort.webgpu.min.mjs"
 
 ROOT = Path(__file__).resolve().parent.parent
 DEPS = ROOT / "deps-web"
@@ -124,7 +127,8 @@ def setup_opencv(clean):
 
 def setup_onnxruntime_web():
     version_file = ORT_WEB / "version.txt"
-    if version_file.exists() and version_file.read_text().strip() == ORT_WEB_VERSION:
+    fetched = version_file.exists() and version_file.read_text().strip() == ORT_WEB_VERSION
+    if fetched and (ORT_WEB / ORT_WEB_MODULE).exists():
         print(f"onnxruntime-web {ORT_WEB_VERSION} present")
         return
     shutil.rmtree(ORT_WEB, ignore_errors=True)
@@ -138,7 +142,7 @@ def setup_onnxruntime_web():
     with tarfile.open(archive) as package:
         for member in package.getmembers():
             name = Path(member.name).name
-            wanted = name == "ort.all.min.mjs" or name == "LICENSE" or (
+            wanted = name == ORT_WEB_MODULE or name == "LICENSE" or (
                 name.startswith("ort-wasm-simd-threaded") and name.endswith((".mjs", ".wasm")))
             if member.isfile() and wanted and Path(member.name).parent.name in ("dist", "package"):
                 (ORT_WEB / name).write_bytes(package.extractfile(member).read())
