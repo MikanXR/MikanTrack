@@ -13,7 +13,12 @@
 //   width, height   the frame size the lens is made for
 //   fovDegrees      the lens's diagonal field of view. Zero keeps the project's own lens,
 //                   or the default field of view when it has none.
-//   configJson      a MikanTrack project's JSON, or nothing for the defaults
+//   camera          { vendorId, productId }, the camera's USB ids as numbers. A camera the
+//                   shipped webcam table lists at the frame size takes the table's lens
+//                   over fovDegrees and the project's. usbIdsFromLabel reads the ids a
+//                   browser puts in a camera's label.
+//   configJson      a MikanTrack project's JSON, or nothing for the defaults. A neutral
+//                   captureNeutral returned goes back in as its frontCamera's fields.
 //   baseUrl         where this file's siblings are (the workers and the module)
 //   ortUrl          onnxruntime-web's module, beside its .wasm files
 //   modelBase       the URL modelDir is resolved against
@@ -25,6 +30,15 @@
 //   wantLandmarks   fills info.landmarks with "x y v" per body landmark
 
 const DEFAULT_BODY_MODEL = 'rtmw_m_256_fp16.onnx';
+// How often a tracker with no video steps, in milliseconds
+const IDLE_STEP_MS = 33;
+
+// The USB ids in a camera's label as some browsers write it,
+// "HD Pro Webcam C920 (046d:082d)", or null for a label with none
+export function usbIdsFromLabel(label) {
+	const match = /\(([0-9a-f]{4}):([0-9a-f]{4})\)\s*$/i.exec(label ?? '');
+	return match ? { vendorId: parseInt(match[1], 16), productId: parseInt(match[2], 16) } : null;
+}
 
 export async function createMikanTrack(options = {}) {
 	if (!globalThis.crossOriginIsolated)
@@ -92,8 +106,11 @@ export async function createMikanTrack(options = {}) {
 		fovDegrees: options.fovDegrees ?? 0,
 		modelDir: options.modelDir ?? 'models',
 		bodyModel,
+		camera: options.camera ?? null,
+		tableUrl: new URL('webcam_table.json', baseUrl).href,
 	});
-	if (!(await created).ok) {
+	const { ok: createdOk, lens } = await created;
+	if (!createdOk) {
 		inference.terminate();
 		tracker.terminate();
 		throw new Error('MikanTrack did not start: see the console for the model that failed');
@@ -105,6 +122,7 @@ export async function createMikanTrack(options = {}) {
 	let audioStream = null;
 	let busy = false;
 	let running = false;
+	let idleTimer = 0;
 
 	// Sends one frame and resolves with its datagram message. image is a
 	// VideoFrame or an ImageBitmap (transferred), or { rgba, width, height }.
@@ -122,8 +140,24 @@ export async function createMikanTrack(options = {}) {
 			tracker.postMessage({ ...message, image }, [image]);
 	});
 
+	// One step with no camera frame, resolved as a frame is
+	const pushIdle = (timestampMs) => new Promise((resolve) => {
+		busy = true;
+		onFrameDone = (message) => {
+			busy = false;
+			onFrameDone = null;
+			resolve(message);
+		};
+		tracker.postMessage({ type: 'idle', id: nextFrameId++, timestampMs, wantLandmarks: false });
+	});
+
 	return {
 		webgpu,
+
+		// The lens the tracker runs on: { source, diagonalFovDegrees }, source
+		// one of 'table', 'nominal' and 'project', and for a table lens the
+		// camera's name and whether its values were scaled from another size
+		lens,
 
 		// The avatar from a VRM file's bytes, with its rig settings as JSON.
 		// The buffer is transferred. null clears the avatar.
@@ -133,17 +167,25 @@ export async function createMikanTrack(options = {}) {
 			return (await reply).ok;
 		},
 
+		// Takes the last frames as the neutral pose. Resolves with the
+		// neutral, an object to keep and hand back as fields of a project's
+		// frontCamera at the next createMikanTrack, or with null when no
+		// torso had been solved to take it from.
 		async captureNeutral() {
 			const reply = expect(tracker, 'neutral');
 			tracker.postMessage({ type: 'neutral' });
-			return (await reply).ok;
+			const answer = await reply;
+			return answer.ok ? answer.neutral ?? {} : null;
 		},
 
 		pushFrame,
+		pushIdle,
 
 		// Tracks a playing video element: each of its frames goes to the
 		// tracker unless the last one is still in it
 		start(video) {
+			clearInterval(idleTimer);
+			idleTimer = 0;
 			running = true;
 			const onVideoFrame = async (now) => {
 				if (!running)
@@ -159,8 +201,21 @@ export async function createMikanTrack(options = {}) {
 			video.requestVideoFrameCallback(onVideoFrame);
 		},
 
+		// Steps with no video, for a performer whose camera is off: the
+		// microphone's mouth and the face stream, and the body holds no pose
+		startWithoutVideo() {
+			running = false;
+			clearInterval(idleTimer);
+			idleTimer = setInterval(() => {
+				if (!busy)
+					pushIdle(performance.now());
+			}, IDLE_STEP_MS);
+		},
+
 		stop() {
 			running = false;
+			clearInterval(idleTimer);
+			idleTimer = 0;
 		},
 
 		// Opens the microphone (or takes a MediaStream with an audio track)
@@ -205,6 +260,7 @@ export async function createMikanTrack(options = {}) {
 
 		dispose() {
 			running = false;
+			clearInterval(idleTimer);
 			audioContext?.close();
 			audioStream?.getTracks().forEach((track) => track.stop());
 			inference.terminate();

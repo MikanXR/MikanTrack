@@ -6,17 +6,22 @@
 //
 // Messages from the page:
 //   { type: 'init', port, moduleUrl }          port reaches the inference worker
-//   { type: 'create', configJson, width, height, fovDegrees, modelDir, bodyModel }
+//   { type: 'create', configJson, width, height, fovDegrees, modelDir, bodyModel, camera, tableUrl }
+//                                              camera: { vendorId, productId } as numbers, looked up in the
+//                                              webcam table at tableUrl, or nothing
 //   { type: 'avatar', bytes, rigJson }         bytes: an ArrayBuffer, or null for no avatar
 //   { type: 'frame', id, timestampMs, image }  image: a VideoFrame or an ImageBitmap
 //   { type: 'frame', id, timestampMs, rgba, width, height }  raw RGBA rows, top row first
+//   { type: 'idle', id, timestampMs }          a step with no camera frame, answered as a frame is
 //   { type: 'neutral' }
 //   { type: 'audioPort', port }                port delivers { type: 'audio', samples } from the microphone's worklet
 //   { type: 'audio', samples, id }             mono samples at 16 kHz. With an id, answered with the mouth frames.
 //   { type: 'audioLevels', gainDb, gateDbfs }
 //   { type: 'audioStop' }
 // Messages to the page:
-//   { type: 'ready' } { type: 'created', ok } { type: 'avatar', ok } { type: 'neutral', ok }
+//   { type: 'ready' } { type: 'avatar', ok }
+//   { type: 'created', ok, lens }              lens: { source, diagonalFovDegrees, camera, scaled }
+//   { type: 'neutral', ok, neutral }           neutral: the project's frontCamera fields that carry it, or null
 //   { type: 'datagrams', id, packets, solved, landmarks, trackMs }
 //   { type: 'mouthFrames', id, frames }        per frame its stream index, then its viseme weights
 //   { type: 'error', message }
@@ -67,8 +72,16 @@ function pushFrame(message) {
 
 	const started = performance.now();
 	const packetCount = Module._mikanTrackPushFrame(framePtr, pixels.width, pixels.height, message.timestampMs);
-	const trackMs = performance.now() - started;
+	postDatagrams(message, packetCount, performance.now() - started);
+}
 
+function pushIdle(message) {
+	const started = performance.now();
+	const packetCount = Module._mikanTrackPushIdle(message.timestampMs);
+	postDatagrams(message, packetCount, performance.now() - started);
+}
+
+function postDatagrams(message, packetCount, trackMs) {
 	// Copies: the module reuses the datagrams' bytes on the next frame
 	const packets = [];
 	for (let index = 0; index < packetCount; ++index)
@@ -100,6 +113,18 @@ function pushAudio(message) {
 	self.postMessage({ type: 'mouthFrames', id: message.id, frames }, [frames.buffer]);
 }
 
+// The webcam table's text into the module, for a camera to look up. A table
+// that does not load leaves the camera on the lens it would have without one.
+async function loadWebcamTable(url) {
+	try {
+		const response = await fetch(url);
+		if (response.ok)
+			withText(await response.text(), (tablePtr) => Module._mikanTrackSetWebcamTable(tablePtr));
+	} catch (error) {
+		console.warn('MikanTrack: no webcam table at', url);
+	}
+}
+
 function setAvatar(message) {
 	if (message.bytes === null)
 		return Module._mikanTrackSetAvatar(0, 0, 0) !== 0;
@@ -122,16 +147,22 @@ self.onmessage = async (event) => {
 			message.port.postMessage({ type: 'memory', memory: Module.wasmMemory });
 			self.postMessage({ type: 'ready' });
 		} else if (message.type === 'create') {
+			const camera = message.camera ?? null;
+			if (camera !== null && message.tableUrl)
+				await loadWebcamTable(message.tableUrl);
 			const ok = withText(message.configJson, (configPtr) =>
 				withText(message.modelDir, (modelDirPtr) =>
 					withText(message.bodyModel, (bodyModelPtr) =>
 						Module._mikanTrackCreate(configPtr, message.width, message.height, message.fovDegrees ?? 0,
-							modelDirPtr, bodyModelPtr)))) !== 0;
-			self.postMessage({ type: 'created', ok });
+							modelDirPtr, bodyModelPtr, camera?.vendorId ?? 0, camera?.productId ?? 0)))) !== 0;
+			const lens = ok ? JSON.parse(Module.UTF8ToString(Module._mikanTrackLens())) : null;
+			self.postMessage({ type: 'created', ok, lens });
 		} else if (message.type === 'avatar') {
 			self.postMessage({ type: 'avatar', ok: setAvatar(message) });
 		} else if (message.type === 'frame') {
 			pushFrame(message);
+		} else if (message.type === 'idle') {
+			pushIdle(message);
 		} else if (message.type === 'audioPort') {
 			message.port.onmessage = (portEvent) => {
 				if (Module !== null && portEvent.data?.type === 'audio')
@@ -144,7 +175,9 @@ self.onmessage = async (event) => {
 		} else if (message.type === 'audioStop') {
 			Module._mikanTrackStopAudio();
 		} else if (message.type === 'neutral') {
-			self.postMessage({ type: 'neutral', ok: Module._mikanTrackCaptureNeutral() !== 0 });
+			const ok = Module._mikanTrackCaptureNeutral() !== 0;
+			const text = ok ? Module.UTF8ToString(Module._mikanTrackNeutral()) : '';
+			self.postMessage({ type: 'neutral', ok, neutral: text ? JSON.parse(text) : null });
 		}
 	} catch (error) {
 		self.postMessage({ type: 'error', message: String(error?.stack ?? error) });

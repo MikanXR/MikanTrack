@@ -9,6 +9,7 @@ URL paths:
     /                       web/ (the page loader, the workers, test.html, parity.html)
     /mikantrack_web.*       the module from the web build tree
     /ort/                   deps-web/onnxruntime-web (tools/setup_web.py)
+    /webcam_table.json      resources/calibration/webcam_table.json
     /models/                the first --models folder that holds the file, then
                             deps-web/models/ (tools/web_models.py), then models/
 
@@ -124,6 +125,8 @@ def make_handler(args, take, audio):
             return release_dir / (url_path[1:] or "test.html")
         if url_path.startswith("/mikantrack_web."):
             return build_dir / url_path[1:]
+        if url_path == "/webcam_table.json":
+            return ROOT / "resources" / "calibration" / "webcam_table.json"
         if url_path.startswith("/ort/"):
             return ROOT / "deps-web" / "onnxruntime-web" / url_path[5:]
         if url_path.startswith("/models/"):

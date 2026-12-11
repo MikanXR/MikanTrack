@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -5,6 +6,8 @@
 
 #include <emscripten.h>
 
+#include "nlohmann/json.hpp"
+#include "opencv2/calib3d.hpp"
 #include "opencv2/core.hpp"
 #include "opencv2/imgproc.hpp"
 
@@ -19,6 +22,7 @@
 #include "LoudnessBackend.h"
 #include "MouthChain.h"
 #include "VrmLoader.h"
+#include "WebcamIntrinsicsTable.h"
 
 // The tracker module's interface to the worker script that hosts it: one
 // front-camera tracker, fed frames and read for datagrams. Every function is
@@ -33,6 +37,18 @@ std::unique_ptr<FrontCameraTracker> s_tracker;
 std::vector<std::vector<uint8_t>> s_packets;
 cv::Mat s_bgrFrame;
 std::string s_landmarkText;
+
+// The lens: the shipped webcam table when the worker has handed it over, what
+// the tracker's lens came from, and the maps that take the lens's distortion
+// out of each frame when it has any
+WebcamIntrinsicsTable s_webcamTable;
+nlohmann::json s_lens;
+std::string s_lensText;
+bool s_bUndistort= false;
+cv::Mat s_undistortMapX;
+cv::Mat s_undistortMapY;
+cv::Mat s_undistortedFrame;
+std::string s_neutralText;
 
 // The mouth: the microphone's samples through the chain the desktop's audio
 // stage runs, with the loudness model, and its frames paced out to the
@@ -59,6 +75,34 @@ void resetMouth(const AudioConfig& audio)
 	s_visemes= VisemeWeights{};
 }
 
+// The lens's diagonal field of view in degrees, of the undistorted frame
+double lensDiagonalFovDegrees(const MikanMonoIntrinsics& intrinsics)
+{
+	const double focalLength= (intrinsics.undistorted_camera_matrix.x0 + intrinsics.undistorted_camera_matrix.y1) * 0.5;
+	if (focalLength <= 0.0)
+		return 0.0;
+	const double halfDiagonal= std::hypot(intrinsics.pixel_width, intrinsics.pixel_height) * 0.5;
+	return 2.0 * std::atan(halfDiagonal / focalLength) * 180.0 / 3.14159265358979323846;
+}
+
+// The maps for a lens with distortion, and none for a pinhole
+void makeUndistortMaps(const MikanMonoIntrinsics& intrinsics, int frameWidth, int frameHeight)
+{
+	const MikanDistortionCoefficients& d= intrinsics.distortion_coefficients;
+	s_bUndistort= d.k1 != 0.0 || d.k2 != 0.0 || d.k3 != 0.0 || d.k4 != 0.0 || d.k5 != 0.0 || d.k6 != 0.0 ||
+		d.p1 != 0.0 || d.p2 != 0.0;
+	if (!s_bUndistort)
+		return;
+	const MikanMatrix3d& distorted= intrinsics.distorted_camera_matrix;
+	const MikanMatrix3d& undistorted= intrinsics.undistorted_camera_matrix;
+	const cv::Matx33d distortedMatrix(distorted.x0, 0.0, distorted.z0, 0.0, distorted.y1, distorted.z1, 0.0, 0.0, 1.0);
+	const cv::Matx33d undistortedMatrix(undistorted.x0, 0.0, undistorted.z0, 0.0, undistorted.y1, undistorted.z1, 0.0,
+										0.0, 1.0);
+	const cv::Matx<double, 8, 1> coefficients(d.k1, d.k2, d.p1, d.p2, d.k3, d.k4, d.k5, d.k6);
+	cv::initUndistortRectifyMap(distortedMatrix, coefficients, cv::noArray(), undistortedMatrix,
+								cv::Size(frameWidth, frameHeight), CV_32FC1, s_undistortMapX, s_undistortMapY);
+}
+
 void initLog()
 {
 	static bool s_bLogReady= false;
@@ -75,14 +119,27 @@ void initLog()
 
 extern "C"
 {
+// The shipped webcam table's JSON, which mikanTrackCreate then looks a
+// camera's USB ids up in. Returns the count of cameras it lists.
+EMSCRIPTEN_KEEPALIVE int mikanTrackSetWebcamTable(const char* tableJson)
+{
+	initLog();
+	if (tableJson == nullptr || !s_webcamTable.loadFromText(tableJson))
+		return 0;
+	return (int)s_webcamTable.getCameraCount();
+}
+
 // Starts the tracker. configJson is a project's JSON, or empty for the
-// defaults. A project with no lens on its front camera, and every project
-// when diagonalFovDegrees is over zero, takes a pinhole of that field of view
-// at the frame size given (the default field of view when it is zero).
+// defaults. A camera whose USB ids the webcam table lists at the frame size
+// takes the table's lens (ids of zero name no camera). Otherwise a project
+// with no lens on its front camera, and every project when
+// diagonalFovDegrees is over zero, takes a pinhole of that field of view at
+// the frame size given (the default field of view when it is zero).
 // modelDir is the model folder as the inference worker resolves it, and
 // bodyModelFile the whole-body model's file in it. Returns 1 on success.
 EMSCRIPTEN_KEEPALIVE int mikanTrackCreate(const char* configJson, int frameWidth, int frameHeight,
-										  double diagonalFovDegrees, const char* modelDir, const char* bodyModelFile)
+										  double diagonalFovDegrees, const char* modelDir, const char* bodyModelFile,
+										  int usbVendorId, int usbProductId)
 {
 	initLog();
 	s_tracker= nullptr;
@@ -101,7 +158,17 @@ EMSCRIPTEN_KEEPALIVE int mikanTrackCreate(const char* configJson, int frameWidth
 	config.tracking.onnxEp= "gpu";
 
 	IntrinsicsConfig& lens= config.camera((size_t)config.frontCamera.cameraIndex).intrinsics;
-	if (!lens.present || diagonalFovDegrees > 0.0)
+	s_lens= nlohmann::json{{"source", "project"}};
+	WebcamTableMatch tableMatch;
+	if (usbVendorId > 0 && usbProductId > 0 &&
+		s_webcamTable.find((unsigned int)usbVendorId, (unsigned int)usbProductId, frameWidth, frameHeight, tableMatch))
+	{
+		lens.intrinsics= tableMatch.intrinsics;
+		lens.present= true;
+		lens.source= eIntrinsicsSource::Table;
+		s_lens= nlohmann::json{{"source", "table"}, {"camera", tableMatch.cameraName}, {"scaled", tableMatch.bScaled}};
+	}
+	else if (!lens.present || diagonalFovDegrees > 0.0)
 	{
 		const double fovDegrees= diagonalFovDegrees > 0.0 ? diagonalFovDegrees : k_defaultNominalDiagonalFovDegrees;
 		if (!createNominalMonoIntrinsics(frameWidth, frameHeight, fovDegrees, lens.intrinsics))
@@ -112,7 +179,10 @@ EMSCRIPTEN_KEEPALIVE int mikanTrackCreate(const char* configJson, int frameWidth
 		}
 		lens.present= true;
 		lens.source= eIntrinsicsSource::Nominal;
+		s_lens= nlohmann::json{{"source", "nominal"}};
 	}
+	s_lens["diagonalFovDegrees"]= lensDiagonalFovDegrees(lens.intrinsics);
+	makeUndistortMaps(lens.intrinsics, frameWidth, frameHeight);
 
 	std::unique_ptr<FrontCameraTracker> tracker= std::make_unique<FrontCameraTracker>();
 	if (!tracker->startup(config, modelDir != nullptr ? modelDir : "", bodyModelFile != nullptr ? bodyModelFile : ""))
@@ -120,6 +190,15 @@ EMSCRIPTEN_KEEPALIVE int mikanTrackCreate(const char* configJson, int frameWidth
 	s_tracker= std::move(tracker);
 	resetMouth(s_tracker->getConfig().audio);
 	return 1;
+}
+
+// The lens the tracker runs on, as JSON: its source (table, nominal or
+// project), its diagonal field of view in degrees, and for a table lens the
+// camera's name and whether the values were scaled from another frame size
+EMSCRIPTEN_KEEPALIVE const char* mikanTrackLens()
+{
+	s_lensText= s_tracker != nullptr ? s_lens.dump() : std::string();
+	return s_lensText.c_str();
 }
 
 EMSCRIPTEN_KEEPALIVE void mikanTrackDestroy()
@@ -178,13 +257,34 @@ EMSCRIPTEN_KEEPALIVE int mikanTrackPushFrame(const uint8_t* rgba, int width, int
 		return 0;
 	const cv::Mat rgbaFrame(height, width, CV_8UC4, const_cast<uint8_t*>(rgba));
 	cv::cvtColor(rgbaFrame, s_bgrFrame, cv::COLOR_RGBA2BGR);
+	// The tracker takes an undistorted frame. The maps are for the frame size
+	// the tracker was made at.
+	const bool bUndistort= s_bUndistort && s_undistortMapX.cols == width && s_undistortMapX.rows == height;
+	if (bUndistort)
+		cv::remap(s_bgrFrame, s_undistortedFrame, s_undistortMapX, s_undistortMapY, cv::INTER_LINEAR,
+				  cv::BORDER_CONSTANT);
 
 	// The mouth frame due at this frame's time, held until the next is due
 	MouthChainFrame mouthFrame;
 	if (s_bMouthActive && s_mouthPacer.poll(timestampMs, mouthFrame))
 		s_visemes= mouthFrame.frame.weights;
 	s_tracker->setVisemes(s_bMouthActive ? &s_visemes : nullptr);
-	s_tracker->processFrame(s_bgrFrame, timestampMs, s_packets);
+	s_tracker->processFrame(bUndistort ? s_undistortedFrame : s_bgrFrame, timestampMs, s_packets);
+	return (int)s_packets.size();
+}
+
+// A step with no camera frame, its time on the frames' clock: the mouth frame
+// due at it streams with the face, and the body holds no pose. For a
+// performer whose camera is off. Returns the count of datagrams it made.
+EMSCRIPTEN_KEEPALIVE int mikanTrackPushIdle(double timestampMs)
+{
+	if (s_tracker == nullptr)
+		return 0;
+	MouthChainFrame mouthFrame;
+	if (s_bMouthActive && s_mouthPacer.poll(timestampMs, mouthFrame))
+		s_visemes= mouthFrame.frame.weights;
+	s_tracker->setVisemes(s_bMouthActive ? &s_visemes : nullptr);
+	s_tracker->processWithoutFrame(timestampMs, s_packets);
 	return (int)s_packets.size();
 }
 
@@ -253,6 +353,28 @@ EMSCRIPTEN_KEEPALIVE void mikanTrackStopAudio()
 EMSCRIPTEN_KEEPALIVE int mikanTrackCaptureNeutral()
 {
 	return s_tracker != nullptr && s_tracker->captureNeutral() ? 1 : 0;
+}
+
+// The project's neutral as the front camera's JSON fields that carry it
+// (neutralPresent, neutralTorso, neutralShoulderMidpoint, neutralHead,
+// neutralFace), which a page keeps and hands back inside a project's
+// frontCamera at the next mikanTrackCreate. An empty string with no neutral.
+EMSCRIPTEN_KEEPALIVE const char* mikanTrackNeutral()
+{
+	s_neutralText.clear();
+	if (s_tracker == nullptr || !s_tracker->getConfig().frontCamera.neutralPresent)
+		return s_neutralText.c_str();
+	const nlohmann::json project= nlohmann::json::parse(s_tracker->getConfig().toJsonString(), nullptr, false);
+	if (!project.is_object() || !project.contains("frontCamera"))
+		return s_neutralText.c_str();
+	nlohmann::json neutral= nlohmann::json::object();
+	for (const auto& field : project["frontCamera"].items())
+	{
+		if (field.key().rfind("neutral", 0) == 0)
+			neutral[field.key()]= field.value();
+	}
+	s_neutralText= neutral.dump();
+	return s_neutralText.c_str();
 }
 
 // Whether the front-camera retarget solved the last frame

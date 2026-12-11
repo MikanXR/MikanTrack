@@ -169,6 +169,24 @@ void FrontCameraTracker::processFrame(const cv::Mat& bgrFrame, double timestampM
 	// slot's side before the lift sees the hand
 	applyHandSideCorrection(result);
 	m_landmarkTo3D.process(result);
+	finishFrame(result, true, outPackets);
+}
+
+void FrontCameraTracker::processWithoutFrame(double timestampMs, std::vector<std::vector<uint8_t>>& outPackets)
+{
+	outPackets.clear();
+
+	// A frame nobody is in: the camera's stages are skipped and the rest run
+	TrackingFrameResult result;
+	result.frameIndex= m_frameIndex++;
+	result.timestampMs= timestampMs;
+	finishFrame(result, false, outPackets);
+}
+
+void FrontCameraTracker::finishFrame(TrackingFrameResult& result, bool bHasFrame,
+									 std::vector<std::vector<uint8_t>>& outPackets)
+{
+	const double timestampMs= result.timestampMs;
 
 	// The face: the mouth, the webcam source and the Blink stage side by
 	// side, then the profile over them
@@ -191,7 +209,7 @@ void FrontCameraTracker::processFrame(const cv::Mat& bgrFrame, double timestampM
 	// The retarget: the front-camera pipeline, and the position pipeline on
 	// a frame it cannot solve
 	m_bLastFrameSolved= false;
-	if (m_avatar.skeleton != nullptr)
+	if (bHasFrame && m_avatar.skeleton != nullptr)
 	{
 		const MikanMatrix3d& cameraMatrix= frontProfile().intrinsics.intrinsics.undistorted_camera_matrix;
 		FrontCameraModel cameraModel;

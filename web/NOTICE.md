@@ -15,6 +15,10 @@ This folder is the MikanTrack tracker built for a browser (https://github.com/Mi
 
 - **onnxruntime-web** 1.31.1 (`ort/`), MIT, Microsoft, https://github.com/microsoft/onnxruntime. Its license is in `licenses/onnxruntime`.
 
+## Webcam table (`webcam_table.json`)
+
+- The entries whose origin names the FTC SDK are taken from the **FIRST Tech Challenge FtcRobotController** project, Copyright (c) 2014-2022 FIRST, https://github.com/FIRST-Tech-Challenge/FtcRobotController. Its license is in `licenses/webcam_table`.
+
 ## Models (`models/`)
 
 - `palm_detection.onnx`, `hand_landmark.onnx` and `person_detection.onnx`: the MediaPipe hand models and person detector (Apache-2.0, Google) in their OpenCV Zoo ONNX conversions (https://github.com/opencv/opencv_zoo, Apache-2.0): palm_detection_mediapipe_2023feb, handpose_estimation_mediapipe_2023feb and person_detection_mediapipe_2023mar.

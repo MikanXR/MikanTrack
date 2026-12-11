@@ -15,6 +15,8 @@ serves, same-origin and cross-origin isolated:
                           loads, from deps-web/onnxruntime-web
   models/                 the three small models from models/ and the half-precision
                           whole-body model from deps-web/models (tools/web_models.py)
+  webcam_table.json       the lens calibrations of known webcams, from
+                          resources/calibration
   LICENSE                 MikanTrack's own license
   licenses/, NOTICE.md    the third-party license texts and web/NOTICE.md
   manifest.json           the tag, the source commit, and each file's size and SHA-256
@@ -86,6 +88,13 @@ def main():
     for file_name in SMALL_MODELS:
         copy_into(stage, ROOT / "models" / file_name, f"models/{file_name}")
     copy_into(stage, DEPS / "models" / BODY_MODEL, f"models/{BODY_MODEL}")
+
+    copy_into(stage, ROOT / "resources" / "calibration" / "webcam_table.json", "webcam_table.json")
+    copy_into(
+        stage,
+        ROOT / "resources" / "calibration" / "webcam_table_license.txt",
+        "licenses/webcam_table/webcam_table_license.txt",
+    )
 
     copy_into(stage, ROOT / "LICENSE", "LICENSE")
     copy_into(stage, ROOT / "web" / "NOTICE.md", "NOTICE.md")

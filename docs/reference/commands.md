@@ -119,10 +119,10 @@ python tools/web_models.py
 Downloads RTMW-m and writes its half-precision conversion, both into `deps-web/models/`. Needs the `onnx`, `onnxconverter-common`, `onnxruntime` and `numpy` packages.
 
 ```
-python tools/package_web.py --tag web-1
+python tools/package_web.py --tag web-2
 ```
 
-Writes the release folder `dist/MikanTrackWeb_web-1/` and its zip, and prints the zip's SHA-256.
+Writes the release folder `dist/MikanTrackWeb_web-2/` and its zip, and prints the zip's SHA-256.
 
 The parity check runs a take's raw frames through the browser tracker and compares its datagrams with the desktop build's:
 

@@ -305,11 +305,14 @@ if(EMSCRIPTEN)
         MIKAN_PROJECTS_FOLDER_NAME="MikanTrack"
         MIKAN_FONT_FOLDER_NAME="fonts")
 
-    # The project's JSON is read by the app's own AppConfig.cpp
+    # The project's JSON is read by the app's own AppConfig.cpp, and a known
+    # webcam's lens by its webcam table
     add_executable(mikantrack_web
         ${ROOT_DIR}/src/Web/WebTracker.cpp
         ${ROOT_DIR}/src/App/AppConfig.cpp
+        ${ROOT_DIR}/src/Calibration/WebcamIntrinsicsTable.cpp
     )
+    target_include_directories(mikantrack_web PRIVATE ${ROOT_DIR}/src/Calibration)
     target_link_libraries(mikantrack_web PRIVATE MikanTrackCore)
     # An ES module with no main, for a worker. The memory is shared (the
     # thread flags) and exported so the inference worker reads and writes it.

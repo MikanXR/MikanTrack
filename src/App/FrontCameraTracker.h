@@ -77,6 +77,11 @@ public:
 	// bundle.
 	void processFrame(const cv::Mat& bgrFrame, double timestampMs, std::vector<std::vector<uint8_t>>& outPackets);
 
+	// A step with no camera frame, its time on the same clock: the mouth's
+	// visemes and the face profile stream as they do on a frame nobody is in,
+	// so a performer with the camera off still speaks.
+	void processWithoutFrame(double timestampMs, std::vector<std::vector<uint8_t>>& outPackets);
+
 	// Takes the solver's filtered measurements and the face's rest over the
 	// last frames as the project's neutral, and applies it. False when no
 	// torso has been solved yet.
@@ -90,6 +95,10 @@ public:
 private:
 	const CameraProfile& frontProfile() const { return m_config.camera((size_t)m_config.frontCamera.cameraIndex); }
 	void applyLens();
+	// The stages after the camera's own: the face, the retarget and the
+	// stream's encoding. bHasFrame is false for a step with no camera frame,
+	// which the front-camera retarget has nothing to solve from.
+	void finishFrame(TrackingFrameResult& result, bool bHasFrame, std::vector<std::vector<uint8_t>>& outPackets);
 	void applyRetargetAndStream();
 	void seedBodyHandHints();
 
