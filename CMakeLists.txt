@@ -476,6 +476,15 @@ file(GLOB UTILITY_SRC      ${ROOT_DIR}/src/Utility/*.h      ${ROOT_DIR}/src/Util
 file(GLOB MATH_SRC         ${ROOT_DIR}/src/Math/*.h         ${ROOT_DIR}/src/Math/*.cpp)
 file(GLOB VIDEO_SRC        ${ROOT_DIR}/src/Video/*.h        ${ROOT_DIR}/src/Video/*.cpp)
 file(GLOB IMU_SRC          ${ROOT_DIR}/src/Imu/*.h          ${ROOT_DIR}/src/Imu/*.cpp)
+# Apple Clang 17 at -O3 turns the hinge axis of the mounting solve into NaN, in the copy of
+# imuDominantRotationAxis it inlines into imuSolveMountingFromMotions. Apple Clang 21
+# compiles it correctly, and the versions between the two are not measured. The file
+# compiles correctly without the SLP vectorizer, and --test-imufilter's two-motion case
+# fails where it does not.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 21)
+    set_source_files_properties(${ROOT_DIR}/src/Imu/ImuMountingMath.cpp
+        PROPERTIES COMPILE_OPTIONS "-fno-slp-vectorize")
+endif()
 # The Joy-Con backend's transport and enumeration are per platform: the Win32
 # files read the Windows HID API, the Linux files the hidraw nodes, and the Mac
 # files list no controller

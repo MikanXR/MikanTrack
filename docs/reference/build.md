@@ -136,6 +136,8 @@ The libraries are installed with `@rpath` install names. OpenGL is the system's 
 
 The deployment target rules out a part of the C++ library: `std::from_chars` for a floating point value is marked unavailable before macOS 26, so `FaceService.cpp` parses its numbers with `strtof_l` in the C locale there.
 
+`src/Imu/ImuMountingMath.cpp` is compiled with `-fno-slp-vectorize` under an Apple Clang older than 21. Apple Clang 17, which Xcode 26 carries, at `-O3` returns NaN for the hinge axis of the two-motion mounting solve, and case (n) of `--test-imufilter` fails where it does. Apple Clang 21 compiles the file correctly, and the versions between the two are not measured.
+
 What a macOS build does not do yet:
 
 - No session takes the CoreML provider. `OnnxSession` leaves the GPU provider off on macOS, since CoreML can end the process on a graph it cannot build, so every session runs on the CPU provider until each model is known to build there.
