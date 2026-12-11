@@ -128,6 +128,8 @@ export async function createMikanTrack(options = {}) {
 	let audioStream = null;
 	let busy = false;
 	let running = false;
+	// Counts the starts, so a video's frames stop when another start follows
+	let startCount = 0;
 	let idleTimer = 0;
 
 	// Sends one frame and resolves with its datagram message. image is a
@@ -198,21 +200,34 @@ export async function createMikanTrack(options = {}) {
 			return { ...totals, models };
 		},
 
-		// Tracks a playing video element: each of its frames goes to the
-		// tracker unless the last one is still in it
+		// Tracks a playing video element. The tracker takes the newest frame
+		// the video has shown: at once when it is free, and the moment it
+		// finishes a frame when another was shown meanwhile, so it never waits
+		// for the camera's next frame with one in hand. A frame shown while a
+		// newer one waits is skipped.
 		start(video) {
 			clearInterval(idleTimer);
 			idleTimer = 0;
 			running = true;
-			const onVideoFrame = async (now) => {
-				if (!running)
-					return;
-				if (!busy && video.readyState >= 2) {
+			const mine = ++startCount;
+			let shownAt = 0;
+			let taken = true;
+			const take = async () => {
+				while (running && mine === startCount && !busy && !taken && video.readyState >= 2) {
+					taken = true;
+					const timestampMs = shownAt;
 					const image = globalThis.VideoFrame !== undefined
-						? new VideoFrame(video, { timestamp: Math.round(now * 1000) })
+						? new VideoFrame(video, { timestamp: Math.round(timestampMs * 1000) })
 						: await createImageBitmap(video);
-					pushFrame(image, now);
+					await pushFrame(image, timestampMs);
 				}
+			};
+			const onVideoFrame = (now) => {
+				if (!running || mine !== startCount)
+					return;
+				shownAt = now;
+				taken = false;
+				take();
 				video.requestVideoFrameCallback(onVideoFrame);
 			};
 			video.requestVideoFrameCallback(onVideoFrame);
@@ -222,6 +237,7 @@ export async function createMikanTrack(options = {}) {
 		// microphone's mouth and the face stream, and the body holds no pose
 		startWithoutVideo() {
 			running = false;
+			++startCount;
 			clearInterval(idleTimer);
 			idleTimer = setInterval(() => {
 				if (!busy)
