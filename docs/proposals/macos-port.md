@@ -89,15 +89,7 @@ These are steps for the maintainer, outside the port's own changes.
 
 ## What macOS does not have yet
 
-- **Capture.** The AVFoundation backend is compiled in behind `VideoCaptureSystem` and has not been run against a camera.
-
 - **Joy-Con.** `JoyconDevice` and `JoyconDeviceManager` have Win32 and Linux implementations, and stand-ins on macOS that list no controller.
-
-- **Language.** `LocalizationManager` reads the language from `LC_ALL`, `LC_MESSAGES` and `LANG`, which an app started from Finder does not have.
-
-- **Working directory.** Model paths are relative to the working directory, and `AppConfig` falls back to it for its settings folder. An app started from Finder has no useful working directory.
-
-- **Privacy.** A bundle needs usage strings for the camera, the microphone and the local network before macOS lets it open any of them. The local network covers VMC sent to another machine and the phone's face stream.
 
 - **Packaging.** `tools/package.py` assembles a Windows zip and a Linux tarball. Nothing builds, signs or notarizes an app bundle.
 
@@ -121,15 +113,7 @@ Each phase lands on `main` and ends with the self-tests passing on Windows, on t
 
 2. **ONNX on CoreML.** In. The two pose models run on CoreML and the three MediaPipe-derived models, which CoreML's compiler refuses, stay on the CPU provider. The measurements are in section 41 of `LEARNINGS.md`.
 
-3. **Windowed app.** Done when `MikanTrack.app` starts from Finder on a Retina display, a USB camera runs the intrinsics wizard, hands track with the video shown, VMC reaches a receiver, and the microphone drives the mouth.
-	- the app bundle, its icon, and its resource and model paths
-	- the GL context through SDL's Cocoa path, with the forward-compatible flag if that path needs it
-	- every shader through Apple's GLSL compiler
-	- the audit of window units against pixels, and torn-out panels
-	- `AVFVIDEO` behind `VideoCaptureSystem`
-	- the camera, microphone and local network usage strings
-	- the file dialogs and the streaming software check
-	- the system's language read for an app started from Finder
+3. **Windowed app.** In. `MikanTrack.app` runs on a Retina display: a USB camera ran the intrinsics wizard, hands and body track at the camera's 30 fps with the video shown, VMC reaches a receiver on the same machine, and the microphone is captured. Apple's OpenGL 4.1 takes the context and the three shaders as they are. What the phase left is in [plan.md](../plan.md), and the thread setting the frame rate needed is in section 42 of `LEARNINGS.md`.
 
 4. **Joy-Con IMU.** Done when both controllers stream at their full rate through the IOKit backend, reconnect while the app runs, and the mounting wizard completes.
 	- `JoyconDevice` and `JoyconDeviceManager` on IOKit's HID manager

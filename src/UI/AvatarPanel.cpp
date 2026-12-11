@@ -18,6 +18,7 @@
 #include "FaceExprInputs.h"
 #include "FaceProfileBinding.h"
 #include "HandPoseModel.h"
+#include "InstallPaths.h"
 #include "PathUtils.h"
 #include "RetargetChains.h"
 #include "RetargetStage.h"
@@ -289,7 +290,7 @@ void AvatarPanel::loadAvatarFromDialog()
 
 	// Seed the dialog at the shipped samples the first time, at the current
 	// model afterwards
-	std::string defaultPath= (PathUtils::getModulePath() / "models" / "avatars" / "").string();
+	std::string defaultPath= (InstallPaths::getDataDirectory() / "models" / "avatars" / "").string();
 	if (!avatar.modelPath.empty())
 		defaultPath= m_app->resolveAvatarPath(avatar.modelPath).string();
 

@@ -31,6 +31,7 @@
 #include "Logger.h"
 #include "LogPanel.h"
 #include "MainWindow.h"
+#include "InstallPaths.h"
 #include "PathUtils.h"
 #include "MikanProfiler.h"
 #include "ProfilerGpu.h"
@@ -131,7 +132,7 @@ bool App::startup()
 	// Logging first
 	LoggerSettings loggerSettings= {};
 	loggerSettings.min_log_level= LogSeverityLevel::debug;
-	loggerSettings.log_filename= "MikanTrack.log";
+	loggerSettings.log_filename= InstallPaths::makeLogFilePath("MikanTrack.log");
 	loggerSettings.enable_console= false;
 	loggerSettings.log_callback= &LogPanel::logCallback;
 	log_init(loggerSettings);
@@ -402,7 +403,7 @@ std::filesystem::path App::resolveAvatarPath(const std::string& modelPath) const
 	const std::filesystem::path projectDirectory= m_config->getProjectDirectory();
 	if (!projectDirectory.empty() && std::filesystem::is_regular_file(projectDirectory / path))
 		return projectDirectory / path;
-	return PathUtils::getModulePath() / path;
+	return InstallPaths::getDataDirectory() / path;
 }
 
 bool App::loadAvatar(const std::filesystem::path& path)

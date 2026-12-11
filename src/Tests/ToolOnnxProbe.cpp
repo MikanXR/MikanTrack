@@ -1,3 +1,5 @@
+#include <chrono>
+#include <thread>
 #include "TestCommon.h"
 
 #include "OnnxSession.h"
@@ -43,7 +45,7 @@ size_t elementCount(const std::vector<int64_t>& shape)
 // model does not load
 bool probeSession(const std::string& modelPath, const std::string& preferredEp,
 				  const OnnxCompiledProviderConfig& compiledProvider, const std::vector<float>& input,
-				  std::vector<int64_t> inputShape, int runCount, ProbeTiming& outTiming,
+				  std::vector<int64_t> inputShape, int runCount, int pauseMs, ProbeTiming& outTiming,
 				  ProbeOutputs& outOutputs, std::string& outActiveEp)
 {
 	OnnxSession session;
@@ -56,6 +58,11 @@ bool probeSession(const std::string& modelPath, const std::string& preferredEp,
 	std::vector<double> runMs;
 	for (int runIndex= 0; runIndex < k_warmupRuns + runCount; ++runIndex)
 	{
+		// The live loop runs a model once a frame and waits for the next frame, which a
+		// run straight after the last one does not show
+		if (pauseMs > 0)
+			std::this_thread::sleep_for(std::chrono::milliseconds(pauseMs));
+
 		const std::chrono::steady_clock::time_point runStart= std::chrono::steady_clock::now();
 		const std::vector<OnnxOutput>& outputs=
 			session.run(input.data(), input.size(), inputShape.data(), inputShape.size());
@@ -93,12 +100,13 @@ static int runOnnxProbeTool(const TestArgs& args)
 	if (args.empty())
 	{
 		MIKAN_LOG_ERROR("onnx-probe")
-			<< "usage: --onnx-probe <model.onnx> [runs=<count>] [cache=<folder>]";
+			<< "usage: --onnx-probe <model.onnx> [runs=<count>] [pause=<ms>] [cache=<folder>]";
 		return 1;
 	}
 
 	const std::string modelPath= args[0];
 	int runCount= 50;
+	int pauseMs= 0;
 	OnnxCompiledProviderConfig compiledProvider;
 	compiledProvider.bAllowed= true;
 	for (size_t argIndex= 1; argIndex < args.size(); ++argIndex)
@@ -106,6 +114,8 @@ static int runOnnxProbeTool(const TestArgs& args)
 		const std::string& arg= args[argIndex];
 		if (arg.rfind("runs=", 0) == 0)
 			runCount= std::max(1, atoi(arg.c_str() + 5));
+		else if (arg.rfind("pause=", 0) == 0)
+			pauseMs= std::max(0, atoi(arg.c_str() + 6));
 		else if (arg.rfind("cache=", 0) == 0)
 			compiledProvider.cacheDirectory= arg.substr(6);
 		else
@@ -141,7 +151,7 @@ static int runOnnxProbeTool(const TestArgs& args)
 	ProbeTiming cpuTiming;
 	ProbeOutputs cpuOutputs;
 	std::string cpuEp;
-	if (!probeSession(modelPath, "cpu", OnnxCompiledProviderConfig(), input, inputShape, runCount, cpuTiming,
+	if (!probeSession(modelPath, "cpu", OnnxCompiledProviderConfig(), input, inputShape, runCount, pauseMs, cpuTiming,
 					  cpuOutputs, cpuEp))
 	{
 		return 1;
@@ -151,7 +161,7 @@ static int runOnnxProbeTool(const TestArgs& args)
 	ProbeTiming gpuTiming;
 	ProbeOutputs gpuOutputs;
 	std::string gpuEp;
-	if (!probeSession(modelPath, "gpu", compiledProvider, input, inputShape, runCount, gpuTiming, gpuOutputs,
+	if (!probeSession(modelPath, "gpu", compiledProvider, input, inputShape, runCount, pauseMs, gpuTiming, gpuOutputs,
 					  gpuEp))
 	{
 		return 1;
@@ -197,5 +207,5 @@ static int runOnnxProbeTool(const TestArgs& args)
 }
 
 MIKAN_REGISTER_TEST("--onnx-probe",
-					"Load one model on the CPU and the GPU provider and report each one's load and run time and how far their outputs are apart (<model.onnx> [runs=<count>] [cache=<folder>])",
+					"Load one model on the CPU and the GPU provider and report each one's load and run time and how far their outputs are apart (<model.onnx> [runs=<count>] [pause=<ms>] [cache=<folder>])",
 					eTestCategory::Tool, runOnnxProbeTool)

@@ -8,6 +8,8 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
 #endif
 
 #include "nlohmann/json.hpp"
@@ -295,6 +297,27 @@ std::string LocalizationManager::resolveStartupLanguage() const
 			if (isLanguageSupported(primaryTag))
 				return primaryTag;
 		}
+	}
+#elif defined(__APPLE__)
+	// The first language in the user's list in System Settings, primary subtag only
+	// ("ja-JP" -> "ja"). An app started from Finder has no locale variables to read.
+	if (CFArrayRef preferredLanguages= CFLocaleCopyPreferredLanguages())
+	{
+		std::string primaryTag;
+		if (CFArrayGetCount(preferredLanguages) > 0)
+		{
+			char languageUtf8[64]= {};
+			const CFStringRef language= (CFStringRef)CFArrayGetValueAtIndex(preferredLanguages, 0);
+			if (CFStringGetCString(language, languageUtf8, sizeof(languageUtf8), kCFStringEncodingUTF8))
+				primaryTag= languageUtf8;
+		}
+		CFRelease(preferredLanguages);
+
+		const size_t dashPos= primaryTag.find('-');
+		if (dashPos != std::string::npos)
+			primaryTag= primaryTag.substr(0, dashPos);
+		if (isLanguageSupported(primaryTag))
+			return primaryTag;
 	}
 #else
 	// OS language from the first of LC_ALL, LC_MESSAGES and LANG that is set,

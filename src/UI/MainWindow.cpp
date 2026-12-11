@@ -596,7 +596,12 @@ void MainWindow::drawDockspaceAndMenuBar()
 			if (ImGui::MenuItem(locLabel("mainWindow.unloadAvatar"), nullptr, false, bAvatarLoaded))
 				m_avatarPanel->unloadAvatar();
 			ImGui::Separator();
-			if (ImGui::MenuItem(locLabel("mainWindow.quit"), "Alt+F4"))
+#if defined(__APPLE__)
+			const char* quitShortcut= "Cmd+Q";
+#else
+			const char* quitShortcut= "Alt+F4";
+#endif
+			if (ImGui::MenuItem(locLabel("mainWindow.quit"), quitShortcut))
 				m_app->requestShutdown();
 			ImGui::EndMenu();
 		}

@@ -2,6 +2,7 @@
 #include <string>
 
 #include "App.h"
+#include "InstallPaths.h"
 #include "TestRegistry.h"
 
 #include "opencv2/core/utility.hpp"
@@ -32,6 +33,9 @@ static constexpr int k_openCvThreadCount= 4;
 // the TestRegistry, so this file does not grow when one is added.
 static int runApp(int argc, char** argv)
 {
+	// Before anything reads a model or a resource by its relative path
+	InstallPaths::enterDataDirectory();
+
 	// OPENCV_FOR_THREADS_NUM, OpenCV's own setting, replaces the cap (0 is
 	// every core). OpenCV reads it only when asked for its default count.
 	cv::setNumThreads(std::getenv("OPENCV_FOR_THREADS_NUM") != nullptr ? -1 : k_openCvThreadCount);

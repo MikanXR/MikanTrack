@@ -57,6 +57,20 @@ bool OnnxSession::isGpuProvider(const char* activeEp)
 	return activeEp != nullptr && std::strcmp(activeEp, OnnxProviders::getGpuProviderName()) == 0;
 }
 
+// A session's worker threads spin by default while they wait for work. The tracker runs
+// several models one after another each frame, so the waiting workers of every other session
+// hold the cores the running one needs. On macOS, where the hand and person models run on
+// the CPU, that kept the vision thread under the camera's frame rate. Workers that sleep
+// make one model on its own slower to start and the frame as a whole faster.
+static void applyThreadOptions(Ort::SessionOptions& sessionOptions)
+{
+#if defined(__APPLE__)
+	sessionOptions.AddConfigEntry("session.intra_op.allow_spinning", "0");
+#else
+	(void)sessionOptions;
+#endif
+}
+
 bool OnnxSession::create(const std::string& modelPath, const std::string& preferredEp,
 						 const OnnxCompiledProviderConfig& compiledProvider)
 {
@@ -76,6 +90,7 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 		{
 			Ort::SessionOptions sessionOptions;
 			sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+			applyThreadOptions(sessionOptions);
 			// The environment exists before the provider is attached, which CoreML needs
 			Ort::Env& env= getSharedEnv();
 
@@ -102,6 +117,7 @@ bool OnnxSession::create(const std::string& modelPath, const std::string& prefer
 		{
 			Ort::SessionOptions sessionOptions;
 			sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+			applyThreadOptions(sessionOptions);
 
 			m_runtime->session= std::make_unique<Ort::Session>(getSharedEnv(), nativePath.c_str(), sessionOptions);
 			m_activeEp= "CPU";

@@ -729,6 +729,38 @@ What this does not show. One machine and one macOS version ran the probe, so whe
 
 Learned: the provider was worth the most on the one model that was too slow, and nothing on the models that were already fast, so the choice belongs to each model and not to the platform.
 
+## 42. Spinning worker threads on macOS: fast alone, slow together
+
+The first live session of the macOS app ran under the camera's rate: capture at 17 to 27 fps against 30, and a hitch line for most frames. A sample of the process had the vision thread busy 94 percent of the time, the three CPU models taking four to five times what `--onnx-probe` had measured for them, and the process at 400 to 580 percent CPU. ONNX Runtime's worker threads spin by default while they wait for work, and the tracker holds a session per model and runs them one after another, so the workers of the sessions that are waiting compete with the one that runs.
+
+The probe gained `pause=`, a sleep before each run, to give one model the cadence of a 30 fps camera. Alone at that cadence it said the opposite of what the app needed (median ms, M3 Max, macOS 27.2, ONNX Runtime 1.32.0):
+
+| Setting | Palm | Hand | Person |
+|---|---|---|---|
+| Default threads, spinning | 4.5 | 2.8 | 5.3 |
+| Default threads, no spinning | 21.3 | 13.8 | 23.7 |
+| 4 threads, spinning | 7.1 | 4.6 | 7.8 |
+| 4 threads, no spinning | 20.7 | 13.3 | 22.9 |
+| 1 thread | 24.8 | 22.7 | 24.5 |
+
+A model that sleeps 33 ms between runs is slow on this machine without spinning, even on one thread, and raising the calling thread's quality-of-service class changed none of these figures. On that evidence spinning looked necessary.
+
+The live app, same project and camera, 20 s windows:
+
+| Setting | Capture fps | Output Hz | Hitches in 20 s |
+|---|---|---|---|
+| Default threads, spinning | 17.0 and 22.9 | 18 and 20 | 94 and 167 |
+| 4 threads, spinning | 23.8 | 22 | 68 |
+| 2 threads, spinning | 26.4 | 24 | 60 |
+| Default threads, no spinning | 30.4, 28.1 and 30.1 | 30, 27 and 29 | 0, 11 and 2 |
+| 4 threads, no spinning | 29.5 | 29 | 0 |
+
+The app's vision thread does not sleep 33 ms between models. It runs five of them back to back with the frame's other work between, so its cores stay awake and a sleeping worker wakes quickly, which is the case the paused probe does not reproduce. Without spinning the process also used about half the CPU.
+
+Decided: on macOS `OnnxSession` turns spinning off for every session and leaves the thread count alone. Windows and Linux are unchanged, since their CPU sessions were not measured.
+
+Learned: a model timed alone answers a different question from the same model in the loop, and here the two answers pointed in opposite directions. The setting was chosen by the loop.
+
 ## Cross-cutting lessons
 
 1. Measured quality beats reported confidence. Presence scores, model confidences and self-consistent calibration metrics all failed as quality signals. Reprojection residuals, measured jitter and reconstruction-geometry checks did not.

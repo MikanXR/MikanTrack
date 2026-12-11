@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>MikanTrack</string>
+	<key>CFBundleExecutable</key>
+	<string>MikanTrack</string>
+	<key>CFBundleIconFile</key>
+	<string>MikanTrack.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>org.mikanxr.mikantrack</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>MikanTrack</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>${PROJECT_VERSION}</string>
+	<key>CFBundleVersion</key>
+	<string>${PROJECT_VERSION}</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.video</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
+	<key>NSCameraUsageDescription</key>
+	<string>MikanTrack tracks your hands, body and face in the video of the cameras you choose.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>MikanTrack keeps your projects in a MikanTrack folder in Documents.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>MikanTrack listens to the microphone you choose to move your avatar's mouth.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MikanTrack sends tracking to apps on other computers on your network and receives face tracking from a phone.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>

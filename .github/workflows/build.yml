@@ -112,7 +112,7 @@ jobs:
       # macOS and not for the deployment target
       - name: Check the binary links nothing from Homebrew
         run: |
-          homebrew=$({ ls build/bin/MikanTrack; find deps -name "*.dylib" -type f; } | while IFS= read -r binary; do
+          homebrew=$({ ls build/bin/MikanTrack.app/Contents/MacOS/MikanTrack; find deps -name "*.dylib" -type f; } | while IFS= read -r binary; do
             otool -L "${binary}" | grep -E "/opt/homebrew|/usr/local" | sed "s|^|${binary}: |" || true
           done)
           if [ -n "${homebrew}" ]; then
