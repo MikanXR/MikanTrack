@@ -2,6 +2,7 @@
 
 #include <cstdio>
 
+#include "InstallPaths.h"
 #include "Logger.h"
 
 namespace
@@ -62,7 +63,7 @@ bool TestRegistry::tryRun(int argc, char** argv, int argIndex, int& outExitCode)
 
 		LoggerSettings loggerSettings= {};
 		loggerSettings.min_log_level= LogSeverityLevel::info;
-		loggerSettings.log_filename= makeLogFilename(registration.flag);
+		loggerSettings.log_filename= InstallPaths::makeLogFilePath(makeLogFilename(registration.flag));
 		loggerSettings.enable_console= true;
 		log_init(loggerSettings);
 

@@ -10,7 +10,7 @@ MikanTrack builds on three platforms:
 
 - Windows 10/11 for x64, with MSVC through Visual Studio 2026 or 2022.
 - Linux for x64, with Ubuntu 24.04 and its system GCC 13 as the baseline, Ninja, single-config.
-- macOS 14 or newer for arm64, with the Xcode command line tools' Apple Clang, Ninja, single-config. This build has no app bundle yet and is run for the self-tests and the tools ([macos-port.md](../proposals/macos-port.md)).
+- macOS 14 or newer for arm64, with the Xcode command line tools' Apple Clang, Ninja, single-config. The build is the app bundle `MikanTrack.app` ([macos-port.md](../proposals/macos-port.md)).
 
 Details:
 
@@ -140,11 +140,14 @@ The deployment target rules out a part of the C++ library: `std::from_chars` for
 
 On macOS the GPU provider is CoreML, and a model takes it only when its class says so through `OnnxCompiledProviderConfig` (`src/Vision/OnnxSession.h`), since CoreML can end the process on a graph it cannot build. The two pose models take it. The three MediaPipe-derived models stay on the CPU provider, where each runs in 2 to 4 ms: CoreML's compiler refuses their graphs. `--onnx-probe` measures one model on both providers ([commands.md](./commands.md)).
 
+On macOS `OnnxSession` also turns off spinning for a session's worker threads (`session.intra_op.allow_spinning`). The tracker runs its models one after another each frame, and the waiting workers of the three CPU sessions otherwise hold the cores the running one needs, which keeps the live loop under the camera's frame rate.
+
 What a macOS build does not do yet:
 
 - CoreML's compiled models are not kept between sessions, so each session compiles the pose model it loads again.
 - The Joy-Con backend lists no controller: `JoyconDeviceMac.cpp` and `JoyconDeviceManagerMac.cpp` are stand-ins for an IOKit backend.
-- The AVFoundation capture backend is compiled in behind `VideoCaptureSystem` and has not been run against a camera, which needs an app bundle with a camera usage string.
+- The 3D scene's render target is sized in window units, so the scene is soft on a Retina display.
+- A project loaded before macOS has listed the cameras does not open its camera once the list arrives.
 - The Oculus Lipsync SDK is left out, since its macOS library is built for x86_64 alone.
 - The settings folder is `~/Library/Application Support/MikanTrack`.
 
@@ -256,7 +259,7 @@ The executable target is `MikanTrack`, with the `WIN32` keyword on Windows. `WIN
 
 On Linux the binary is written to `build/bin/MikanTrack`. Its build run path is `$ORIGIN` plus the `deps/` library folders CMake adds for the OpenCV and ONNX Runtime it links, so the build tree runs in place. The link passes `--disable-new-dtags`, so the run path is a `DT_RPATH` rather than a `DT_RUNPATH`. The loader applies an executable's `DT_RPATH` to the dependencies of every library that carries no run path of its own, which the Linux release relies on (see Release below). The Windows resource script, the `WIN32` keyword and the Win32 link libraries are Windows only.
 
-On macOS the binary is also written to `build/bin/MikanTrack`, a plain executable with no bundle around it. CMake adds the `deps/` library folders to its build run path, so the build tree runs in place.
+On macOS the build writes the bundle `build/bin/MikanTrack.app`, with the binary at `Contents/MacOS/MikanTrack`. Its `Info.plist` comes from `src/mac/Info.plist.in`, which holds the usage strings for the camera, the microphone, the local network and the Documents folder. Its icon is made from the branding PNG with `sips`, and `models` and `resources` are copied under `Contents/Resources`. CMake adds the `deps/` library folders to its build run path, so the build tree runs in place. Nothing writes inside a bundle: `InstallPaths` (`src/Utility`) puts the logs in `~/Library/Logs/MikanTrack` and exported files in `~/Library/Caches/MikanTrack`.
 
 Source collection is per-directory `file(GLOB ...)` (one glob per `src/<Dir>`, e.g. `APP_SRC`, `VISION_SRC`, `TESTS_SRC`). Because glob results are captured at configure time, adding a new `.cpp` file to an existing `src/<Dir>` requires re-running CMake configure (a generation script or the equivalent `cmake ..`) before it is picked up; Visual Studio's F5 build alone will not see it. A file in `CORE_SRC` is taken out of its folder's glob, so a new `.cpp` in a folder the core draws on (`Vision`, `Tracking`, `Osc`, `Face`, `FaceExpr`, `Audio`, `Avatar`) joins the app until it is added to `CORE_SRC`. Adding a whole new `src/<Dir>/` requires editing `CMakeLists.txt`: a new `file(GLOB ...)` line, adding that variable to the `add_executable` and `source_group` calls, and adding the directory to `target_include_directories`.
 

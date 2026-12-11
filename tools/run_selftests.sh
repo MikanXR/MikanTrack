@@ -2,10 +2,11 @@
 #
 # Runs every self-test the binary lists and reports the ones that fail, each with its log.
 #
-#   tools/run_selftests.sh <folder holding MikanTrack or MikanTrack.exe>
+#   tools/run_selftests.sh <folder holding MikanTrack, MikanTrack.exe or MikanTrack.app>
 #
 # The tests run from the binary's own folder, since the models and resources they read are
-# found relative to it. The list comes from --list-tests, so a new test is picked up with
+# found relative to it. The binary in a macOS application bundle finds them in the bundle
+# and writes its logs to the user's Logs folder. The list comes from --list-tests, so a new test is picked up with
 # no change here. Exits nonzero when a test fails or none is listed. Runs under Git Bash on
 # Windows as it does on Linux, and under the bash 3.2 macOS has, which rules out mapfile and
 # expanding an empty array.
@@ -19,7 +20,11 @@ fi
 
 cd "$1" || exit 2
 
-if [[ -f ./MikanTrack.exe ]]; then
+LOG_DIR=.
+if [[ -f ./MikanTrack.app/Contents/MacOS/MikanTrack ]]; then
+	BINARY=./MikanTrack.app/Contents/MacOS/MikanTrack
+	LOG_DIR="${HOME}/Library/Logs/MikanTrack"
+elif [[ -f ./MikanTrack.exe ]]; then
 	BINARY=./MikanTrack.exe
 elif [[ -f ./MikanTrack ]]; then
 	BINARY=./MikanTrack
@@ -50,9 +55,9 @@ for flag in "${TEST_FLAGS[@]}"; do
 	fi
 done
 
-# Each test writes <flag without its dashes>.log beside the binary
+# Each test writes <flag without its dashes>.log beside the binary, or in the Logs folder
 for flag in ${FAILED_FLAGS[@]+"${FAILED_FLAGS[@]}"}; do
-	log_file="${flag#--}.log"
+	log_file="${LOG_DIR}/${flag#--}.log"
 	echo "===== ${log_file} ====="
 	if [[ -f "${log_file}" ]]; then
 		cat "${log_file}"

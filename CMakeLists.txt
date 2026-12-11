@@ -574,15 +574,29 @@ if(MIKANTRACK_TRACY)
     endif()
 endif()
 
-# WIN32 makes the Windows exe a GUI subsystem program, with no console window attached
+# WIN32 makes the Windows exe a GUI subsystem program, with no console window attached.
+# MACOSX_BUNDLE makes the macOS one MikanTrack.app, which is what macOS asks the user about
+# the camera and the microphone for, and what Finder starts.
 set(MIKANTRACK_EXE_KIND)
+set(MIKANTRACK_BUNDLE_ICON)
 if(WIN32)
     set(MIKANTRACK_EXE_KIND WIN32)
+elseif(APPLE)
+    set(MIKANTRACK_EXE_KIND MACOSX_BUNDLE)
+    set(MIKANTRACK_BUNDLE_ICON ${CMAKE_CURRENT_BINARY_DIR}/MikanTrack.icns)
+    add_custom_command(
+        OUTPUT ${MIKANTRACK_BUNDLE_ICON}
+        COMMAND sips -s format icns ${MIKAN_BRANDING_ICON_PNG} --out ${MIKANTRACK_BUNDLE_ICON}
+        DEPENDS ${MIKAN_BRANDING_ICON_PNG}
+        COMMENT "Converting the branding icon for the application bundle"
+        VERBATIM)
+    set_source_files_properties(${MIKANTRACK_BUNDLE_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
 endif()
 
 add_executable(MikanTrack ${MIKANTRACK_EXE_KIND}
     ${ROOT_DIR}/src/main.cpp
     ${WINAPP_RESOURCES_RC}
+    ${MIKANTRACK_BUNDLE_ICON}
     ${MIKAN_BRANDING_GENERATED_SRC}
     ${APP_SRC}
     ${AUTOMATION_SRC}
@@ -692,10 +706,11 @@ elseif(APPLE)
         Threads::Threads
     )
 
-    # The binary and the files it runs with go to build/bin. The build tree
-    # runs in place: CMake adds the deps/ library folders to the build run path.
+    # The bundle goes to build/bin, with the files the binary runs with inside it. The
+    # build tree runs in place: CMake adds the deps/ library folders to the build run path.
     set_target_properties(MikanTrack PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+        MACOSX_BUNDLE_INFO_PLIST ${ROOT_DIR}/src/mac/Info.plist.in)
 else()
     target_link_libraries(MikanTrack PRIVATE
         # V4L2 capture (libjpeg decodes the Motion-JPEG modes)
@@ -744,7 +759,13 @@ if(WIN32)
             $<TARGET_FILE_DIR:MikanTrack>
     )
 endif()
+# The models and resources sit beside the binary, or in the Resources folder of the bundle
+if(APPLE)
+    set(MIKANTRACK_DATA_DIR $<TARGET_BUNDLE_CONTENT_DIR:MikanTrack>/Resources)
+else()
+    set(MIKANTRACK_DATA_DIR $<TARGET_FILE_DIR:MikanTrack>)
+endif()
 add_custom_command(TARGET MikanTrack POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${ROOT_DIR}/models $<TARGET_FILE_DIR:MikanTrack>/models
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${ROOT_DIR}/resources $<TARGET_FILE_DIR:MikanTrack>/resources
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${ROOT_DIR}/models ${MIKANTRACK_DATA_DIR}/models
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${ROOT_DIR}/resources ${MIKANTRACK_DATA_DIR}/resources
 )

@@ -16,6 +16,7 @@
 #include "MainWindow.h"
 #include "MountingWizard.h"
 #include "LocText.h"
+#include "InstallPaths.h"
 #include "PathUtils.h"
 #include "PatternExport.h"
 #include "VideoCaptureSystem.h"
@@ -319,7 +320,7 @@ void SetupFlow::updateAvatarLoadPrompt()
 	{
 		// Seed the dialog at the shipped samples the first time, at the
 		// current model afterwards
-		std::string defaultPath= (PathUtils::getModulePath() / "models" / "avatars" / "").string();
+		std::string defaultPath= (InstallPaths::getDataDirectory() / "models" / "avatars" / "").string();
 		if (!config->avatar.modelPath.empty())
 			defaultPath= m_app->resolveAvatarPath(config->avatar.modelPath).string();
 

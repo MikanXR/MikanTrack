@@ -672,6 +672,19 @@ bool AutomationServer::handleInputCommand(const std::vector<std::string>& args, 
 			return false;
 		}
 
+		// The position is in the window's pixels, which are what a screenshot of it
+		// holds. SDL places the cursor in window units, and a high-DPI display has
+		// fewer of those than pixels.
+		int windowWidth= 0, windowHeight= 0;
+		int drawableWidth= 0, drawableHeight= 0;
+		SDL_GetWindowSize(targetWindow, &windowWidth, &windowHeight);
+		SDL_GL_GetDrawableSize(targetWindow, &drawableWidth, &drawableHeight);
+		if (drawableWidth > 0 && drawableHeight > 0)
+		{
+			windowX= windowX * windowWidth / drawableWidth;
+			windowY= windowY * windowHeight / drawableHeight;
+		}
+
 		// The real cursor moves, deliberately: ImGui's backend re-reads the OS
 		// cursor every frame whenever the pointer is not over one of our windows,
 		// and would overwrite a fabricated position before the widget under it

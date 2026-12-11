@@ -1,5 +1,6 @@
 #include "PatternExport.h"
 #include "CalibrationPatternFinder_Chessboard.h"
+#include "InstallPaths.h"
 #include "Logger.h"
 #include "OSUtils.h"
 #include "PathUtils.h"
@@ -11,11 +12,11 @@
 
 namespace
 {
-// Writes the pattern into resources/calibration and hands it to the OS viewer
+// Writes the pattern into the calibration export folder and hands it to the OS viewer
 std::filesystem::path openExportedPattern(const std::string& fileName,
 										  const std::function<bool(const std::filesystem::path&)>& generate)
 {
-	const std::filesystem::path exportDir= PathUtils::getResourceDirectory() / "calibration";
+	const std::filesystem::path exportDir= InstallPaths::getExportDirectory("calibration");
 	const std::filesystem::path exportPath= exportDir / fileName;
 	// cv::imwrite does not create directories, and a missing one fails as a
 	// bare false - create it up front so the only failures left are real

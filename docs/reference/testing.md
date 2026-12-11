@@ -36,7 +36,7 @@ The 41 self-tests are deterministic and need no hardware or input files, so they
 tools/run_selftests.sh build/Release
 ```
 
-`tools/run_selftests.sh` takes the folder that holds the binary, runs each test from there, prints one line per test, prints the log of each one that failed, and exits nonzero when any did. On Windows it runs under Git Bash. The full batch takes about 15 seconds. On Linux the binary is in `build/bin`:
+`tools/run_selftests.sh` takes the folder that holds the binary, runs each test from there, prints one line per test, prints the log of each one that failed, and exits nonzero when any did. On Windows it runs under Git Bash. The full batch takes about 15 seconds. On macOS the folder holds `MikanTrack.app`, the tests run from the bundle's binary, and a failed test's log is read from `~/Library/Logs/MikanTrack`. On Linux and macOS the folder is `build/bin`:
 
 ```bash
 tools/run_selftests.sh build/bin
