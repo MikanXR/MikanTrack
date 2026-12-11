@@ -6,6 +6,21 @@
 #include <string>
 #include <vector>
 
+// What a model tells its session about a GPU provider that compiles the graph for its
+// device before it runs, which of the desktop providers is CoreML alone. DirectML and CUDA
+// run a graph as it is and read none of this.
+struct OnnxCompiledProviderConfig
+{
+	// Whether "gpu" attaches such a provider. It can end the process on a graph it cannot
+	// build, with nothing thrown to fall back from, so a model says yes only once its
+	// graph is known to build and to come out ahead of the CPU.
+	bool bAllowed= false;
+
+	// The folder the compiled graph is kept in between sessions. Empty compiles it for
+	// every session.
+	std::string cacheDirectory;
+};
+
 // One output of a run: the tensor's floats and its shape. The floats belong
 // to the session and stay valid until its next run, or until it is destroyed.
 struct OnnxOutput
@@ -17,7 +32,8 @@ struct OnnxOutput
 // A loaded model with cached input/output metadata, run with one float input.
 // The runtime behind it is the build's: ONNX Runtime with GPU-first execution
 // provider selection on the desktop (MikanCommon's OnnxProviders, DirectML on
-// Windows and CUDA on Linux), and the page's inference worker in a browser.
+// Windows, CUDA on Linux and CoreML on macOS), and the page's inference worker
+// in a browser.
 // No runtime type appears here, so the model classes compile against either.
 //
 // THREAD AFFINITY: All OnnxSession instances are expected to be created, run,
@@ -41,12 +57,14 @@ public:
 	// and the GPU package of ONNX Runtime with the NVIDIA libraries. On ANY
 	// failure it logs why and falls back to a plain CPU session. Anything else
 	// ("cpu", empty) goes straight to CPU.
+	// On macOS it is CoreML, and only for a model whose compiledProvider allows it.
 	// Returns false if the model can't be loaded at all.
-	bool create(const std::string& modelPath, const std::string& preferredEp);
+	bool create(const std::string& modelPath, const std::string& preferredEp,
+				const OnnxCompiledProviderConfig& compiledProvider= OnnxCompiledProviderConfig());
 
 	bool isValid() const;
 
-	// "DirectML", "CUDA" or "CPU" (or "none" before create succeeds)
+	// "DirectML", "CUDA", "CoreML" or "CPU" (or "none" before create succeeds)
 	const char* activeEp() const { return m_activeEp.c_str(); }
 
 	// Whether an activeEp() name is a GPU provider's

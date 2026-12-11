@@ -20,7 +20,11 @@ static const cv::Scalar k_std(58.395, 57.12, 57.375);
 
 bool RtmPoseModel::load(const std::string& modelPath, const std::string& preferredEp)
 {
-	if (!m_session.create(modelPath, preferredEp))
+	// Both models this class loads, the body model and the whole-body model, build on
+	// CoreML and run there in half and in a sixth of the CPU's time
+	OnnxCompiledProviderConfig compiledProvider;
+	compiledProvider.bAllowed= true;
+	if (!m_session.create(modelPath, preferredEp, compiledProvider))
 		return false;
 
 	// Sizes come from the model, not from a variant table: input [1,3,H,W],

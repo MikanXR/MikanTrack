@@ -695,6 +695,40 @@ Two readings were wrong on the way. The wink take was first scored with three ho
 
 Learned: where one eye's signal cannot tell a hold from lowered lids, the other eye is the reference that can, but only as a reason to keep a closure, never to start one.
 
+## 41. The models on CoreML: the two pose models run there, and its compiler refuses the other three
+
+The macOS build ran every session on the CPU provider, and the whole-body model alone took over 100 ms a frame there. Each of the five models was loaded on both providers by `--onnx-probe`, in a process of its own, on an M3 Max with macOS 27.2 and ONNX Runtime 1.32.0. The input is noise and each figure is the median of 50 runs:
+
+| Model | CPU | CoreML | CoreML load | CoreML first run |
+|---|---|---|---|---|
+| `palm_detection.onnx` | 3.1 ms | refused | | |
+| `hand_landmark.onnx` | 1.7 ms | refused | | |
+| `person_detection.onnx` | 3.8 ms | refused | | |
+| `rtmpose_body.onnx` | 9.1 ms | 4.5 ms | 444 ms | 426 ms |
+| `rtmw3d_wholebody.onnx` | 105.3 ms | 16.2 ms | 1247 ms | 1753 ms |
+
+The three refusals are errors CoreML's compiler throws while it parses the ML Program (the hand model's reads `Required param 'pad' is missing` on a max pool), and the session falls back to the CPU provider 30 to 75 ms later. None ended the process. Where both providers ran, their outputs differ by at most 5e-6 on values of 0.2 to 0.7. On the reference photo of `--test-posemodel` the body model on CoreML lands within 0.06 px of the Python reference.
+
+A 1675-frame take from one camera, replayed on each provider:
+
+| Measure | CPU | CoreML |
+|---|---|---|
+| Body stage with the body model, median per frame | 9.7 ms | 7.4 ms |
+| Body stage with the whole-body model, median per frame | 119.9 ms | 17.5 ms |
+| Front-camera tracker over the take, with decoding and loading | 123.5 s | 30.1 s |
+
+The last row is 73.7 ms a frame against 18.0, so the whole loop fits a 30 fps period on CoreML and does not on the CPU. The same frames gave a valid observation on both providers, and the per-joint scores and steps agree to the third figure.
+
+The body model's batch dimension is open. Fixing it at one changed nothing (4.4 ms against 4.5), so no dimension is fixed.
+
+CoreML compiles a model for every session unless it is given a folder to keep the result in. With one, the second session loads the whole-body model in 157 ms and its first run takes 90 ms, against 3 s for the two together without it. The folders hold 705 MB for the whole-body model and 104 MB for the body model.
+
+Decided: `RtmPoseModel` allows CoreML for both pose models, and the three MediaPipe-derived models stay on the CPU provider, where they cost 2 to 4 ms each. No model keeps its compiled form yet: the folder needs a place and a way to clear 800 MB, and it is in `docs/plan.md`.
+
+What this does not show. One machine and one macOS version ran the probe, so whether the two graphs build on macOS 14, or on another chip, is not measured. No self-test loads a pose model, so the CI runner does not run CoreML at all.
+
+Learned: the provider was worth the most on the one model that was too slow, and nothing on the models that were already fast, so the choice belongs to each model and not to the platform.
+
 ## Cross-cutting lessons
 
 1. Measured quality beats reported confidence. Presence scores, model confidences and self-consistent calibration metrics all failed as quality signals. Reprojection residuals, measured jitter and reconstruction-geometry checks did not.
