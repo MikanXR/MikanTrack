@@ -258,7 +258,7 @@ The executable target is `MikanTrack`, with the `WIN32` keyword on Windows. `WIN
 
 On Linux the binary is written to `build/bin/MikanTrack`. Its build run path is `$ORIGIN` plus the `deps/` library folders CMake adds for the OpenCV and ONNX Runtime it links, so the build tree runs in place. The link passes `--disable-new-dtags`, so the run path is a `DT_RPATH` rather than a `DT_RUNPATH`. The loader applies an executable's `DT_RPATH` to the dependencies of every library that carries no run path of its own, which the Linux release relies on (see Release below). The Windows resource script, the `WIN32` keyword and the Win32 link libraries are Windows only.
 
-On macOS the build writes the bundle `build/bin/MikanTrack.app`, with the binary at `Contents/MacOS/MikanTrack`. Its `Info.plist` comes from `src/mac/Info.plist.in`, which holds the usage strings for the camera, the microphone, the local network and the Documents folder. Its icon is made from the branding PNG with `sips`, and `models` and `resources` are copied under `Contents/Resources`. CMake adds the `deps/` library folders to its build run path, so the build tree runs in place. Nothing writes inside a bundle: `InstallPaths` (`src/Utility`) puts the logs in `~/Library/Logs/MikanTrack` and exported files in `~/Library/Caches/MikanTrack`.
+On macOS the build writes the bundle `build/bin/MikanTrack.app`, with the binary at `Contents/MacOS/MikanTrack`. Its `Info.plist` comes from `src/mac/Info.plist.in`, which holds the usage strings for the camera, the microphone, the local network and the Documents folder. Its icon is made from the branding PNG with `sips`, and `models` and `resources` are copied under `Contents/Resources`. CMake adds the `deps/` library folders to its build run path, so the build tree runs in place. Nothing writes inside a bundle, since a change inside it breaks its signature: `InstallPaths` (`src/Utility`) puts the logs in `~/Library/Logs/MikanTrack`, exported files in `~/Library/Caches/MikanTrack`, and the window layout (`imgui.ini`) in `~/Library/Application Support/MikanTrack`.
 
 Source collection is per-directory `file(GLOB ...)` (one glob per `src/<Dir>`, e.g. `APP_SRC`, `VISION_SRC`, `TESTS_SRC`). Because glob results are captured at configure time, adding a new `.cpp` file to an existing `src/<Dir>` requires re-running CMake configure (a generation script or the equivalent `cmake ..`) before it is picked up; Visual Studio's F5 build alone will not see it. A file in `CORE_SRC` is taken out of its folder's glob, so a new `.cpp` in a folder the core draws on (`Vision`, `Tracking`, `Osc`, `Face`, `FaceExpr`, `Audio`, `Avatar`) joins the app until it is added to `CORE_SRC`. Adding a whole new `src/<Dir>/` requires editing `CMakeLists.txt`: a new `file(GLOB ...)` line, adding that variable to the `add_executable` and `source_group` calls, and adding the directory to `target_include_directories`.
 
@@ -314,17 +314,19 @@ Each job caches `deps/` and `models/` under the hash of its setup script, and th
 
 ## Release
 
-A release is two files attached to the GitHub release of the tag `v<version>`:
+A release is three files attached to the GitHub release of the tag `v<version>`:
 
 - `MikanTrack_<version>_Win64.zip`
 - `MikanTrack_<version>_Linux64.tar.gz`
+- `MikanTrack_<version>_MacArm64.zip`
 
-`<version>` is the `VERSION` of the `project()` call in `CMakeLists.txt`, the one place the version is defined. The zip is flat: `MikanTrack.exe` is at its root with everything it needs at run time, and the extracted folder runs as it is. The Linux tarball is flat the same way: the `MikanTrack` binary at its root with everything it needs at run time, and the launcher `mikantrack.sh` beside it, which makes the folder the working directory and starts the binary with the arguments it was given. A flat archive unpacks into whatever folder the consumer names, which is what MikanLauncher's package script expects.
+`<version>` is the `VERSION` of the `project()` call in `CMakeLists.txt`, the one place the version is defined. The zip is flat: `MikanTrack.exe` is at its root with everything it needs at run time, and the extracted folder runs as it is. The Linux tarball is flat the same way: the `MikanTrack` binary at its root with everything it needs at run time, and the launcher `mikantrack.sh` beside it, which makes the folder the working directory and starts the binary with the arguments it was given. A flat archive unpacks into whatever folder the consumer names, which is what MikanLauncher's package script expects. The macOS zip holds `MikanTrack.app` at its root.
 
 `tools/package.py` assembles the files from a built tree into `dist/`, for the platform it runs on. Its contents are an allowlist rather than a copy of the build folder:
 
 - on Windows, `MikanTrack.exe` and the DLLs the post-build step copied, with `OVRLipSync.dll` when the build has it (`--require-ovrlipsync`, which the workflow passes, fails without it), and the VC++ runtime DLLs of the installed Visual Studio
 - on Linux, the binary, the launcher (`tools/linux/mikantrack.sh`), and the shared libraries the binary needs that are not base system, with their license texts under `licenses/`
+- on macOS, the binary, `Info.plist` and the icon of the built bundle, and the libraries the binary links from `deps/` under `Contents/Frameworks`, with their license texts under `Contents/Resources/licenses/`. The three entries below go under `Contents/Resources`.
 - the five models and two avatars the setup scripts fetch, from `models/`
 - the files git tracks under `resources/`, which include the Joy-Con udev rule
 - `NOTICE.md`
@@ -352,6 +354,28 @@ The tarball holds no CUDA provider library and no NVIDIA library, and the script
 
 In MikanLauncher's package the same list fills one `nvidia` folder beside the app folders, and each app folder holds a link to the provider library there, since ONNX Runtime opens a provider only from beside its own library. MikanCommon's preload finds the NVIDIA libraries in either place.
 
+### The macOS app
+
+`package.py` assembles `MikanTrack.app` anew in `dist/` and does not ship the build tree's bundle, whose run paths point into `deps/`. It finds the libraries by walking what the binary links, as `otool -L` lists it:
+
+- the system's, under `/System/Library/` and `/usr/lib/`, where the walk stops
+- an `@rpath` name on the script's bundle list, found through the run paths of the binary and of the file that links it, and walked in turn: SDL2, GLEW, the OpenCV modules and ONNX Runtime
+
+Anything else fails the packaging with its name, and so does a bundled library the binary no longer links. `install_name_tool` then replaces the binary's run paths with `@executable_path/../Frameworks` and those of each library that links another bundled one with `@loader_path`, and the script checks that no file of the bundle links or names a path outside it.
+
+The signature depends on `MIKAN_CODESIGN_IDENTITY`:
+
+- unset, the bundle is signed ad hoc, which runs on the machine that built it. It carries no hardened runtime, under which the loader refuses a library that no team signed.
+- naming a Developer ID Application identity in the keychain, every library and then the bundle are signed with the hardened runtime and Apple's timestamp, and the bundle with `src/mac/MikanTrack.entitlements`, which holds the camera and the microphone. The Joy-Cons, the network and the files need no entitlement outside the sandbox.
+
+`--notarize` sends the signed bundle to Apple's notary service, prints the service's log, staples the ticket to the bundle, and requires `spctl` to accept it, all before the zip is made, so the zip holds the stapled bundle. It reads the App Store Connect API key from the environment:
+
+- `MIKAN_NOTARY_KEY`, the path of the key's `.p8` file
+- `MIKAN_NOTARY_KEY_ID`
+- `MIKAN_NOTARY_ISSUER_ID`
+
+The zip is written with `ditto`, which keeps the bundle's file modes and the stapled ticket.
+
 ### The steamrt4 container
 
 The container tooling is the `MikanXR/MikanSteamRT` submodule at `tools/steamrt`, which MikanXR uses as well. `tools/steamrt/run.sh <command>` runs a command inside the SDK image with the checkout mounted at its own path, and builds the image on first use. `MIKAN_STEAMRT_IMAGE=platform` runs it inside the Platform image instead, which holds what a player's machine gives a Steam title and nothing else. What this repository adds is in `tools/steamrt-project/`:
@@ -371,26 +395,34 @@ The Platform image has neither `zenity` nor `kdialog`, so the file dialogs do no
 
 ### The release workflow
 
-`.github/workflows/release.yml` cuts the release on hosted runners, in three jobs:
+`.github/workflows/release.yml` cuts the release on hosted runners, in four jobs:
 
 - `release-windows` on the build workflow's Windows runner image, which builds, packages the zip, runs `--test-vmc` and `--loc-test` from the extracted zip, and uploads it as the `MikanTrack-Release-Windows` workflow artifact
 - `release-linux` on `ubuntu-24.04`, which builds inside the steamrt4 container, packages both tarballs, checks them inside the Platform image as below, and uploads them as the `MikanTrack-Release-Linux` workflow artifact
-- `draft-release`, on a tag push only, which waits for both, downloads the artifacts, and creates the draft release with every file
+- `release-macos` on `macos-15`, which builds, packages, signs, notarizes and staples the app, checks the extracted zip as below, and uploads it as the `MikanTrack-Release-macOS` workflow artifact
+- `draft-release`, on a tag push only, which waits for the three, downloads the artifacts, and creates the draft release with every file
 
 The Linux job extracts the base tarball into `build-steamrt/dist/smoke` and, inside the Platform image, runs `check_platform.sh` over it and then `--test-vmc` and `--loc-test` through `smoke_test.sh`. It then runs the folder's own `fetch-nvidia.sh` on the runner, runs `check_cuda_tree.sh`, and runs `--test-charuco`, which loads the hand models. The runner has no NVIDIA driver, so those sessions fall back to the CPU provider with the NVIDIA libraries present.
+
+The macOS job imports the Developer ID certificate into a keychain made for the run, which it deletes afterward, and passes the identity and the notary key to `package.py --notarize`. It then extracts the zip outside the workspace and checks the bundle a person would get: the signature verifies, it carries the hardened runtime, the ticket validates, `spctl` accepts it, every self-test passes through `tools/run_selftests.sh`, and the signature still verifies after the tests. It reads five Actions secrets:
+
+- `MACOS_DEVELOPER_ID_P12_BASE64` and `MACOS_DEVELOPER_ID_P12_PASSWORD`, the Developer ID Application certificate with its key
+- `MACOS_NOTARY_KEY_P8_BASE64`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER_ID`, the App Store Connect API key
+
+Without all five, as in a fork, the job signs ad hoc, skips the notarization and the checks that need it, and still runs the self-tests from the extracted zip. A tag build under the `MikanXR` owner fails without them.
 
 To release:
 
 1. Set the `project()` `VERSION` in `CMakeLists.txt` and merge it to `main`.
-2. Dry run: `gh workflow run release.yml`. Both build jobs build, package, check, and upload their workflow artifacts. It publishes nothing.
-3. Push the tag `v<version>`. Each build job refuses a tag that does not match `CMakeLists.txt`, and once both pass the draft job creates a draft release with the three files attached.
+2. Dry run: `gh workflow run release.yml`. The three build jobs build, package, check, and upload their workflow artifacts. It publishes nothing, and the macOS job still notarizes.
+3. Push the tag `v<version>`. Each build job refuses a tag that does not match `CMakeLists.txt`, and once the three pass the draft job creates a draft release with the three files attached.
 4. Read the draft's notes and publish it by hand.
 
 The Windows job reads the Oculus Lipsync SDK from the private repository `MikanXR/OVRLipSyncNative` (the SDK's header, its Win64 libraries and its license texts) into `deps/OVRLipSyncNative`, with a read-only deploy key of that repository held in the `OVRLIPSYNC_DEPLOY_KEY` Actions secret. It deletes the folder before the dependency cache is saved, since a cache of a public repository is readable from pull request workflows. A new SDK version is a commit to that repository.
 
-Both build jobs check out `MikanXR/MikanBranding` at the tag `v2` into `branding/official` with a read-only deploy key held in the `MIKAN_BRANDING_DEPLOY_KEY` Actions secret, so the configure picks up the official set. The step is skipped when the secret is absent, as in a fork, and that run builds with the generic set. A tag build under the `MikanXR` owner fails when the file its platform takes is missing after it: `branding/official/mikantrack/icon.ico` on Windows, `branding/official/mikantrack/icon.png` on Linux. New art is a new tag on that repository and a change of the pinned ref here.
+The three build jobs check out `MikanXR/MikanBranding` at the tag `v2` into `branding/official` with a read-only deploy key held in the `MIKAN_BRANDING_DEPLOY_KEY` Actions secret, so the configure picks up the official set. The step is skipped when the secret is absent, as in a fork, and that run builds with the generic set. A tag build under the `MikanXR` owner fails when the file its platform takes is missing after it: `branding/official/mikantrack/icon.ico` on Windows, `branding/official/mikantrack/icon.png` on Linux and macOS. New art is a new tag on that repository and a change of the pinned ref here.
 
-The Windows job caches `deps/` and `models/` under the hash of `InitialSetup_x64.bat`, the key the build workflow's Windows job uses. The Linux job runs `InitialSetup.sh --cuda --skip-submodules` through `run.sh` and caches `build-steamrt/deps` and `models/` under `deps-models-steamrt4-` and the hash of `InitialSetup.sh`, the submodule's `Dockerfile` and `tools/steamrt-project/provision.sh`, apart from the build workflow's Linux entry, since this one is built in the container and holds the GPU package and the NVIDIA libraries. A change to any of those files refetches its entry.
+The Windows job caches `deps/` and `models/` under the hash of `InitialSetup_x64.bat`, the key the build workflow's Windows job uses. The Linux job runs `InitialSetup.sh --cuda --skip-submodules` through `run.sh` and caches `build-steamrt/deps` and `models/` under `deps-models-steamrt4-` and the hash of `InitialSetup.sh`, the submodule's `Dockerfile` and `tools/steamrt-project/provision.sh`, apart from the build workflow's Linux entry, since this one is built in the container and holds the GPU package and the NVIDIA libraries. The macOS job caches `deps/` and `models/` under the hash of `InitialSetup_macOS.sh`, the key the build workflow's macOS job uses. A change to any of those files refetches its entry.
 
 A release can also be cut by hand. On Windows, on a machine that has the SDK, from a tree configured without Tracy:
 
@@ -408,6 +440,14 @@ tools/steamrt/run.sh ./InitialSetup.sh --cuda --skip-submodules
 tools/steamrt/run.sh tools/GenerateProjectFiles_Linux.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
 tools/steamrt/run.sh cmake --build build --parallel
 tools/steamrt/run.sh python3 tools/package.py --build-dir build/bin --out dist --cuda
+```
+
+On macOS, on a machine whose keychain holds the Developer ID certificate, from a tree configured without Tracy:
+
+```
+tools/GenerateProjectFiles_macOS.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
+cmake --build build --parallel
+MIKAN_CODESIGN_IDENTITY="Developer ID Application: <team>" MIKAN_NOTARY_KEY=<key.p8> MIKAN_NOTARY_KEY_ID=<id> MIKAN_NOTARY_ISSUER_ID=<issuer> python3 tools/package.py --build-dir build/bin --notarize
 ```
 
 The tarball lands in `build-steamrt/dist/`. Then attach every file to one draft:

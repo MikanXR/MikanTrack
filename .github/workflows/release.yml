@@ -1,9 +1,9 @@
 name: Release
 
-# Pushing a v<version> tag builds the release configuration on Windows and on Linux and
-# drafts a GitHub release with every file attached: MikanTrack_<version>_Win64.zip and
-# MikanTrack_<version>_Linux64.tar.gz. The draft is never published automatically: the
-# notes and the files get a human read first.
+# Pushing a v<version> tag builds the release configuration on Windows, on Linux and on
+# macOS and drafts a GitHub release with every file attached: MikanTrack_<version>_Win64.zip,
+# MikanTrack_<version>_Linux64.tar.gz and MikanTrack_<version>_MacArm64.zip. The draft is
+# never published automatically: the notes and the files get a human read first.
 #
 # Each build job uploads its files as a workflow artifact, and the draft job, on a tag push
 # only, collects them. A manual run is a dry run: it builds, packages, checks and uploads
@@ -324,11 +324,183 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  # A tag push only, once both builds have passed: a manual dry run stops at the workflow
-  # artifacts above
+  # The macOS app, signed with the Developer ID, notarized and stapled, so the download opens
+  # with no Gatekeeper override. A manual run does all of that too and publishes nothing.
+  # Without the signing secrets, which a fork does not have, the bundle is signed ad hoc and
+  # is not notarized.
+  release-macos:
+    # An Apple silicon runner: the build is for arm64 alone
+    runs-on: macos-15
+
+    env:
+      # A step cannot read a secret in its condition, so the steps test these
+      HAS_BRANDING_KEY: ${{ secrets.MIKAN_BRANDING_DEPLOY_KEY != '' }}
+      HAS_SIGNING_SECRETS: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 != '' && secrets.MACOS_DEVELOPER_ID_P12_PASSWORD != '' && secrets.MACOS_NOTARY_KEY_P8_BASE64 != '' && secrets.MACOS_NOTARY_KEY_ID != '' && secrets.MACOS_NOTARY_ISSUER_ID != '' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      # Every submodule but tracy: a release build does not compile the profiler client.
+      - name: Init required submodules
+        run: |
+          git submodule update --init --depth=1 \
+            thirdparty/imgui \
+            thirdparty/implot \
+            thirdparty/ImGuizmo \
+            thirdparty/glm \
+            thirdparty/nlohmann_json \
+            thirdparty/readerwriterqueue \
+            thirdparty/cgltf
+
+      # The zip is named after the VERSION of the project() call in CMakeLists.txt and
+      # the release after the pushed tag. Refuse a release where the two disagree.
+      - name: Check the tag against CMakeLists.txt
+        if: github.event_name == 'push'
+        run: |
+          expected="v$(python3 tools/package.py --print-version)"
+          if [ "$expected" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match CMakeLists.txt, which says $expected."
+            echo "Set the project VERSION in CMakeLists.txt or retag, then push again."
+            exit 1
+          fi
+          echo "Tag $GITHUB_REF_NAME matches CMakeLists.txt"
+
+      - name: Require the signing secrets for a tagged release
+        if: github.repository_owner == 'MikanXR' && startsWith(github.ref, 'refs/tags/') && env.HAS_SIGNING_SECRETS != 'true'
+        run: |
+          echo "::error::A tagged MikanTrack release is signed and notarized, and one of the five MACOS_ secrets is missing."
+          exit 1
+
+      # The key the build workflow uses, so the two share one cache entry. The script skips
+      # whatever is already present, so it runs on a cache hit as well, where it only
+      # installs the build tools.
+      - name: Cache dependencies and models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            models
+          key: deps-models-${{ runner.os }}-${{ hashFiles('InitialSetup_macOS.sh') }}
+
+      - name: Install build tools and build dependencies and fetch models
+        run: ./InitialSetup_macOS.sh --brew --skip-submodules
+
+      # The MikanTrack icon and splash art are not part of this repository. A run
+      # without the key, a fork's for one, builds with the generic set. CMake picks it up
+      # from here when it holds the PNG icon the bundle's icon is made from.
+      - name: Checkout branding
+        if: env.HAS_BRANDING_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MikanXR/MikanBranding
+          ref: v2
+          ssh-key: ${{ secrets.MIKAN_BRANDING_DEPLOY_KEY }}
+          path: branding/official
+          persist-credentials: false
+
+      - name: Require branding for a tagged release
+        if: github.repository_owner == 'MikanXR' && startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ ! -f branding/official/mikantrack/icon.png ]; then
+            echo "::error::A tagged MikanTrack release needs the branding checkout with icon.png, and it is missing. Check the MIKAN_BRANDING_DEPLOY_KEY secret and the pinned MikanBranding ref."
+            exit 1
+          fi
+
+      # The certificate goes into a keychain made for this run, which the last step
+      # deletes. The key partition list is what lets codesign use the key with no prompt.
+      - name: Import the signing certificate
+        if: env.HAS_SIGNING_SECRETS == 'true'
+        env:
+          P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          keychain="${RUNNER_TEMP}/mikan-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          echo "${P12_BASE64}" | base64 --decode > "${RUNNER_TEMP}/developer-id.p12"
+          security create-keychain -p "${keychain_password}" "${keychain}"
+          security set-keychain-settings -lut 21600 "${keychain}"
+          security unlock-keychain -p "${keychain_password}" "${keychain}"
+          security import "${RUNNER_TEMP}/developer-id.p12" -P "${P12_PASSWORD}" -f pkcs12 -T /usr/bin/codesign -k "${keychain}"
+          rm "${RUNNER_TEMP}/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "${keychain_password}" "${keychain}" > /dev/null
+          security list-keychains -d user -s "${keychain}" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "${keychain}" | awk -F '"' '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "${identity}" ]; then
+            echo "::error::The imported certificate holds no Developer ID Application identity."
+            exit 1
+          fi
+          echo "MIKAN_RELEASE_IDENTITY=${identity}" >> "${GITHUB_ENV}"
+
+      # No profiler client in a release build
+      - name: Configure
+        run: tools/GenerateProjectFiles_macOS.sh -DCMAKE_BUILD_TYPE=Release -DMIKANTRACK_TRACY=OFF
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      # Assembles the bundle, signs it, and with the secrets notarizes it and staples the
+      # ticket, so the zip holds the stapled bundle
+      - name: Package
+        timeout-minutes: 60
+        env:
+          MIKAN_CODESIGN_IDENTITY: ${{ env.MIKAN_RELEASE_IDENTITY || '-' }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_KEY_P8_BASE64 }}
+          MIKAN_NOTARY_KEY: ${{ runner.temp }}/notary-key.p8
+          MIKAN_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MIKAN_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          if [ "${HAS_SIGNING_SECRETS}" = "true" ]; then
+            echo "${NOTARY_KEY_P8_BASE64}" | base64 --decode > "${MIKAN_NOTARY_KEY}"
+            python3 tools/package.py --build-dir build/bin --out dist --notarize
+          else
+            python3 tools/package.py --build-dir build/bin --out dist
+          fi
+
+      - name: Remove the signing keychain and the notary key
+        if: always()
+        run: |
+          security delete-keychain "${RUNNER_TEMP}/mikan-signing.keychain-db" 2>/dev/null || true
+          rm -f "${RUNNER_TEMP}/notary-key.p8" "${RUNNER_TEMP}/developer-id.p12"
+
+      # Extract the zip away from the workspace and check the bundle a person would get:
+      # its signature verifies, Gatekeeper accepts a notarized one, and every self-test
+      # passes from the bundle alone, under the hardened runtime where it is signed for a
+      # release. The signature is verified again afterward, since a run that wrote into the
+      # bundle would have broken it.
+      - name: Test the packaged app
+        run: |
+          smoke="${RUNNER_TEMP}/smoke"
+          mkdir "${smoke}"
+          ditto -x -k dist/MikanTrack_*_MacArm64.zip "${smoke}"
+          app="${smoke}/MikanTrack.app"
+          codesign --verify --deep --strict "${app}"
+          if [ "${HAS_SIGNING_SECRETS}" = "true" ]; then
+            codesign --display --verbose=2 "${app}" 2>&1 | grep -q "flags=.*runtime" || { echo "The bundle is not signed with the hardened runtime"; exit 1; }
+            xcrun stapler validate "${app}"
+            spctl --assess --type execute --verbose=2 "${app}"
+          fi
+          tools/run_selftests.sh "${smoke}"
+          codesign --verify --deep --strict "${app}"
+
+      # The draft job takes the zip from here, and a dry run stops here. It is compressed
+      # already, so the artifact stores it as it is.
+      - name: Upload release artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: MikanTrack-Release-macOS
+          path: dist/MikanTrack_*_MacArm64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  # A tag push only, once the three builds have passed: a manual dry run stops at the
+  # workflow artifacts above
   draft-release:
     if: github.event_name == 'push'
-    needs: [release-windows, release-linux]
+    needs: [release-windows, release-linux, release-macos]
     runs-on: ubuntu-24.04
 
     # Creates a release object on this repository
@@ -351,4 +523,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             dist/MikanTrack_*_Win64.zip \
             dist/MikanTrack_*_Linux64.tar.gz \
+            dist/MikanTrack_*_MacArm64.zip \
             --repo "$GITHUB_REPOSITORY" --draft --generate-notes --verify-tag

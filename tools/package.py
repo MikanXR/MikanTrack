@@ -3,9 +3,11 @@
 
     python tools/package.py --build-dir build/Release           on Windows
     python tools/package.py --build-dir build-release/bin --cuda    on Linux
+    python3 tools/package.py --build-dir build/bin                  on macOS
 
 On Windows it writes dist/MikanTrack_<version>_Win64.zip. On Linux it writes
-dist/MikanTrack_<version>_Linux64.tar.gz. With --cuda the tarball is the one a
+dist/MikanTrack_<version>_Linux64.tar.gz. On macOS it writes
+dist/MikanTrack_<version>_MacArm64.zip. With --cuda the tarball is the one a
 release ships, from a tree set up with InitialSetup.sh --cuda: it also holds
 fetch-nvidia.sh and nvidia-runtime.txt, MikanCommon's script and list, which
 fetch ONNX Runtime's CUDA provider library and the NVIDIA libraries it loads
@@ -19,18 +21,30 @@ working directory. The Linux tarball is flat the same way, with a launcher scrip
 beside the binary that makes the folder it was unpacked into the working directory.
 It is unpacked into a folder of its own, as tar makes none.
 
+The macOS zip holds MikanTrack.app, assembled anew from the built bundle: the
+binary, the libraries it links under Contents/Frameworks, and the models and
+resources under Contents/Resources. The bundle is signed ad hoc unless
+MIKAN_CODESIGN_IDENTITY names a Developer ID Application identity in the
+keychain, which signs it with the hardened runtime for a release. --notarize
+then sends it to Apple's notary service and staples the ticket before the zip
+is made, with the App Store Connect API key named by MIKAN_NOTARY_KEY (the path
+of its .p8 file), MIKAN_NOTARY_KEY_ID and MIKAN_NOTARY_ISSUER_ID.
+
 The contents are an allowlist, not a copy of the build folder. A working build
 folder also holds logs, imgui.ini, generated calibration images, and models
 that only the measurement tools load, none of which ship.
 
-  from the build folder   the exe and the DLLs the post-build step copied, or
-                          the Linux binary
+  from the build folder   the exe and the DLLs the post-build step copied, the
+                          Linux binary, or the binary, Info.plist and icon of
+                          the macOS bundle
   from models/            the models the app loads at run time, and the avatars
   from resources/         the files git tracks there
   from Visual Studio      the VC++ runtime DLLs, so no redistributable install
                           is needed on the target machine
   from the build machine  on Linux, every shared library the binary links that
                           is not part of the base system, with its license
+  from deps/              on macOS, every library the binary links that is not
+                          the system's, with its license
   from the repo root      NOTICE.md
 
 The release workflow runs this script, and so does a release cut by hand.
@@ -156,8 +170,34 @@ NVIDIA_RUNTIME_LIST = "nvidia-runtime.txt"
 # What the tarball never holds, by name pattern: the provider library and NVIDIA's own
 NVIDIA_FETCHED_PATTERNS = [LINUX_CUDA_PROVIDER, "libcu*.so*", "libnv*.so*"]
 
+MAC_APP = "MikanTrack.app"
+MAC_BINARY = "MikanTrack"
+MAC_ICON = "MikanTrack.icns"
+MAC_ENTITLEMENTS = ROOT / "src" / "mac" / "MikanTrack.entitlements"
+
+# Where the system's own libraries and frameworks are. A library linked from anywhere else
+# has to be in the bundle.
+MAC_SYSTEM_PREFIXES = ("/System/Library/", "/usr/lib/")
+
+# Libraries the bundle carries under Contents/Frameworks, by the name the loader asks for
+# after @rpath/, each with its license group below.
+MAC_BUNDLED_LIBRARIES = {
+    "libSDL2-2.0.0.dylib": "sdl2",
+    "libGLEW.2.2.dylib": "glew",
+    "libopencv_core.410.dylib": "opencv",
+    "libopencv_imgproc.410.dylib": "opencv",
+    "libopencv_imgcodecs.410.dylib": "opencv",
+    "libopencv_calib3d.410.dylib": "opencv",
+    "libopencv_features2d.410.dylib": "opencv",
+    "libopencv_flann.410.dylib": "opencv",
+    "libopencv_objdetect.410.dylib": "opencv",
+    "libonnxruntime.1.dylib": "onnxruntime",
+}
+
 # License texts per group, from under the repo root, into licenses/<group>/ in the tarball
+# or in the bundle's Contents/Resources
 LICENSE_GROUPS = {
+    "glew": ["deps/glew/LICENSE.txt"],
     "onnxruntime": ["deps/onnxruntime/LICENSE", "deps/onnxruntime/ThirdPartyNotices.txt"],
     "opencv": ["deps/opencv/share/licenses/opencv4"],
     "sdl2": ["deps/sdl2/share/licenses/SDL2"],
@@ -480,6 +520,11 @@ def copy_licenses(stage, sources, group_of):
         package = package_of(source)
         copy_into(stage, Path("/usr/share/doc") / package / "copyright",
                   Path("licenses") / package / "copyright")
+    copy_license_groups(stage, groups)
+
+
+def copy_license_groups(stage, groups):
+    """The texts of each license group into licenses/<group>/ under the stage."""
     for group in sorted(groups):
         for entry in LICENSE_GROUPS[group]:
             path = ROOT / entry
@@ -564,14 +609,223 @@ def package_linux(args, version, build_dir, out_dir):
     print(f"wrote {tar_path} ({file_count} files, {tar_path.stat().st_size / (1024 * 1024):.1f} MB)")
 
 
+# ---------------------------------------------------------------- macOS
+
+def read_macho(path):
+    """What a Mach-O file links, by the install names it asks the loader for, and the run
+    paths it carries. A library's own install name is left out of the first list."""
+    own_name = None
+    lines = run_tool(["otool", "-D", str(path)]).splitlines()
+    if len(lines) > 1:
+        own_name = lines[1].strip()
+    linked = []
+    for line in run_tool(["otool", "-L", str(path)]).splitlines()[1:]:
+        match = re.match(r"\s+(\S+) \(compatibility version", line)
+        if match and match.group(1) != own_name:
+            linked.append(match.group(1))
+    run_paths = re.findall(r"cmd LC_RPATH\n\s+cmdsize \d+\n\s+path (\S+) \(offset \d+\)",
+                           run_tool(["otool", "-l", str(path)]))
+    return linked, run_paths
+
+
+def gather_mac_libraries(binary):
+    """Walks what the binary links. Each entry is the system's, where the walk stops, or an
+    @rpath name from the bundle list, which is found through the run paths of the binary and
+    of the file that links it and walked in turn. Anything else fails the packaging."""
+    _, binary_run_paths = read_macho(binary)
+    found = {}
+    pending = [binary]
+    while pending:
+        path = pending.pop()
+        linked, run_paths = read_macho(path)
+        for name in linked:
+            if name.startswith(MAC_SYSTEM_PREFIXES):
+                continue
+            library = name[len("@rpath/"):] if name.startswith("@rpath/") else None
+            if library is None or library not in MAC_BUNDLED_LIBRARIES:
+                fail(f"{path.name} links {name}, which is neither the system's nor in the "
+                     "bundle list. Add it to MAC_BUNDLED_LIBRARIES in tools/package.py.")
+            if library in found:
+                continue
+            for run_path in run_paths + binary_run_paths:
+                candidate = Path(run_path.replace("@loader_path", str(path.parent))) / library
+                if candidate.is_file():
+                    found[library] = candidate.resolve()
+                    pending.append(found[library])
+                    break
+            else:
+                fail(f"{library}, linked by {path.name}, is in none of the run paths")
+    return found
+
+
+def set_mac_run_paths(path, run_path):
+    """Replaces the run paths of a Mach-O file with the one given, or with none."""
+    _, existing = read_macho(path)
+    command = ["install_name_tool"]
+    for old in existing:
+        command += ["-delete_rpath", old]
+    if run_path is not None:
+        command += ["-add_rpath", run_path]
+    if len(command) > 1:
+        run_tool(command + [str(path)])
+
+
+def check_mac_bundle(app, libraries):
+    """Every file of the bundle links the system's libraries and the bundled ones alone,
+    and its run paths stay inside the bundle."""
+    frameworks = app / "Contents" / "Frameworks"
+    for path in [app / "Contents" / "MacOS" / MAC_BINARY] + sorted(frameworks.glob("*.dylib")):
+        linked, run_paths = read_macho(path)
+        for name in linked:
+            if name.startswith(MAC_SYSTEM_PREFIXES):
+                continue
+            if not name.startswith("@rpath/") or not (frameworks / name[len("@rpath/"):]).is_file():
+                fail(f"{path.name} in the bundle links {name}, which the bundle does not hold")
+        for run_path in run_paths:
+            if not run_path.startswith(("@loader_path", "@executable_path")):
+                fail(f"{path.name} in the bundle carries the run path {run_path}")
+    extra = sorted(set(path.name for path in frameworks.glob("*.dylib")) - set(libraries))
+    if extra:
+        fail(f"{extra[0]} is in the bundle and nothing links it")
+
+
+def sign_mac_bundle(app, identity):
+    """Signs the bundle from the inside out: the libraries, then the bundle, which signs
+    its binary and seals its resources. A Developer ID identity signs for notarization,
+    with the hardened runtime, Apple's timestamp and the entitlements. Without one the
+    signature is ad hoc, which is enough to run on the machine that built it and carries
+    no hardened runtime: under it the loader refuses a library that no team signed."""
+    release = identity != "-"
+    if release and "Developer ID Application" not in identity:
+        fail(f"MIKAN_CODESIGN_IDENTITY is \"{identity}\", and a release is signed with a "
+             "Developer ID Application identity")
+    if not MAC_ENTITLEMENTS.is_file():
+        fail(f"missing {MAC_ENTITLEMENTS}")
+
+    def sign(item, entitlements=None):
+        # codesign refuses to sign over extended attributes, which a downloaded library
+        # carries
+        run_tool(["xattr", "-cr", str(item)])
+        command = ["codesign", "--force", "--sign", identity]
+        if release:
+            command += ["--timestamp", "--options", "runtime"]
+            if entitlements is not None:
+                command += ["--entitlements", str(entitlements)]
+        else:
+            command += ["--timestamp=none"]
+        run_tool(command + [str(item)])
+
+    for library in sorted((app / "Contents" / "Frameworks").glob("*.dylib")):
+        sign(library)
+    sign(app, MAC_ENTITLEMENTS)
+    run_tool(["codesign", "--verify", "--deep", "--strict", str(app)])
+    print(f"signed with {'the hardened runtime as ' + identity if release else 'an ad hoc signature'}")
+
+
+def notarize_mac_bundle(app, scratch):
+    """Sends the signed bundle to Apple's notary service, staples the ticket it comes back
+    with to the bundle, and checks that Gatekeeper accepts the result."""
+    key = {}
+    for name in ("MIKAN_NOTARY_KEY", "MIKAN_NOTARY_KEY_ID", "MIKAN_NOTARY_ISSUER_ID"):
+        key[name] = os.environ.get(name, "")
+        if not key[name]:
+            fail(f"--notarize needs {name}")
+    credentials = ["--key", key["MIKAN_NOTARY_KEY"], "--key-id", key["MIKAN_NOTARY_KEY_ID"],
+                   "--issuer", key["MIKAN_NOTARY_ISSUER_ID"]]
+
+    archive = Path(scratch) / "notarize.zip"
+    run_tool(["ditto", "-c", "-k", "--keepParent", str(app), str(archive)])
+    print("submitting to the notary service")
+    result = subprocess.run(
+        ["xcrun", "notarytool", "submit", str(archive), "--wait", "--output-format", "json"]
+        + credentials, capture_output=True, text=True, check=False)
+    submission = re.search(r'"id"\s*:\s*"([^"]+)"', result.stdout)
+    status = re.search(r'"status"\s*:\s*"([^"]+)"', result.stdout)
+    if not submission:
+        fail("the notary service took no submission: " + (result.stdout + result.stderr).strip())
+    # The service's log names each binary it refused and why, so it is printed whatever
+    # the verdict
+    log = subprocess.run(["xcrun", "notarytool", "log", submission.group(1)] + credentials,
+                         capture_output=True, text=True, check=False)
+    print(log.stdout.strip())
+    if not status or status.group(1) != "Accepted":
+        fail(f"the notary service answered \"{status.group(1) if status else 'nothing'}\"")
+
+    run_tool(["xcrun", "stapler", "staple", str(app)])
+    run_tool(["xcrun", "stapler", "validate", str(app)])
+    run_tool(["spctl", "--assess", "--type", "execute", "--verbose=2", str(app)])
+    print("notarized, stapled, and accepted by Gatekeeper")
+
+
+def package_macos(args, version, build_dir, out_dir):
+    name = f"MikanTrack_{version}_MacArm64"
+    built_contents = build_dir / MAC_APP / "Contents"
+    binary = built_contents / "MacOS" / MAC_BINARY
+    if not binary.is_file():
+        fail(f"missing {binary}")
+    identity = os.environ.get("MIKAN_CODESIGN_IDENTITY", "-") or "-"
+    if args.notarize and identity == "-":
+        fail("--notarize needs MIKAN_CODESIGN_IDENTITY to name a Developer ID Application identity")
+
+    libraries = gather_mac_libraries(binary)
+    unlinked = sorted(set(MAC_BUNDLED_LIBRARIES) - set(libraries))
+    if unlinked:
+        fail(f"{unlinked[0]} is in the bundle list and the binary no longer links it. "
+             "Remove it from MAC_BUNDLED_LIBRARIES in tools/package.py.")
+
+    stage = new_stage(out_dir / name)
+    app = stage / MAC_APP
+    contents = app / "Contents"
+    copy_into(contents, built_contents / "Info.plist", "Info.plist")
+    copy_into(contents, binary, Path("MacOS") / MAC_BINARY)
+    copy_into(contents, built_contents / "Resources" / MAC_ICON, Path("Resources") / MAC_ICON)
+    (contents / "MacOS" / MAC_BINARY).chmod(0o755)
+    for library, source in sorted(libraries.items()):
+        copy_into(contents, source, Path("Frameworks") / library)
+    copy_common_files(contents / "Resources", args.resource_list)
+    copy_license_groups(contents / "Resources", set(MAC_BUNDLED_LIBRARIES.values()))
+
+    # The binary finds the libraries in Frameworks, and a library finds the ones it links
+    # beside itself. Nothing points into the build machine.
+    set_mac_run_paths(contents / "MacOS" / MAC_BINARY, "@executable_path/../Frameworks")
+    for library in sorted(libraries):
+        linked, _ = read_macho(contents / "Frameworks" / library)
+        links_bundled = any(linked_name.startswith("@rpath/") for linked_name in linked)
+        set_mac_run_paths(contents / "Frameworks" / library, "@loader_path" if links_bundled else None)
+    check_mac_bundle(app, libraries)
+    print(f"bundled {len(libraries)} libraries: {', '.join(sorted(libraries))}")
+
+    sign_mac_bundle(app, identity)
+    with tempfile.TemporaryDirectory() as scratch:
+        if args.notarize:
+            notarize_mac_bundle(app, scratch)
+
+    # ditto keeps the bundle's modes and the stapled ticket, which a plain zip writer drops
+    zip_path = out_dir / f"{name}.zip"
+    if zip_path.exists():
+        zip_path.unlink()
+    run_tool(["ditto", "-c", "-k", "--keepParent", str(app), str(zip_path)])
+    with zipfile.ZipFile(zip_path) as archive:
+        names = archive.namelist()
+    if f"{MAC_APP}/Contents/MacOS/{MAC_BINARY}" not in names:
+        fail(f"{MAC_APP} is not at the zip root")
+
+    shutil.rmtree(stage)
+    file_count = sum(1 for entry in names if not entry.endswith("/"))
+    print(f"wrote {zip_path} ({file_count} files, {zip_path.stat().st_size / (1024 * 1024):.1f} MB)")
+
+
 def main():
-    host_platform = "linux" if sys.platform.startswith("linux") else "windows"
+    if sys.platform == "darwin":
+        host_platform = "macos"
+    else:
+        host_platform = "linux" if sys.platform.startswith("linux") else "windows"
     parser = argparse.ArgumentParser(description="Assemble the MikanTrack release files.")
-    parser.add_argument("--platform", choices=["windows", "linux"], default=host_platform,
+    parser.add_argument("--platform", choices=["windows", "linux", "macos"], default=host_platform,
                         help="the platform to package for (default the one this runs on)")
     parser.add_argument("--build-dir",
-                        help="folder holding the built binary (default build/Release on Windows, "
-                             "build/bin on Linux)")
+                        help="folder holding the built binary or bundle (default build/Release "
+                             "on Windows, build/bin on Linux and macOS)")
     parser.add_argument("--out", default="dist", help="output folder (default dist)")
     parser.add_argument("--version", help="override the version read from CMakeLists.txt")
     parser.add_argument("--allow-tracy", action="store_true",
@@ -587,6 +841,9 @@ def main():
                         help="Linux: the release tarball, from a tree set up with --cuda, which "
                              "also holds the script that fetches the CUDA provider and the NVIDIA "
                              "libraries")
+    parser.add_argument("--notarize", action="store_true",
+                        help="macOS: notarize the signed bundle and staple its ticket, which "
+                             "needs a Developer ID identity and the notary key in the environment")
     parser.add_argument("--print-version", action="store_true",
                         help="print the version from CMakeLists.txt and exit")
     args = parser.parse_args()
@@ -597,10 +854,12 @@ def main():
 
     if args.platform != host_platform:
         fail(f"packaging for {args.platform} runs on {args.platform}")
-    if args.platform == "windows" and args.cuda:
+    if args.platform != "linux" and args.cuda:
         fail("--cuda is a Linux option")
-    if args.platform == "linux" and (args.no_vc_runtime or args.require_ovrlipsync):
+    if args.platform != "windows" and (args.no_vc_runtime or args.require_ovrlipsync):
         fail("--no-vc-runtime and --require-ovrlipsync are Windows options")
+    if args.platform != "macos" and args.notarize:
+        fail("--notarize is a macOS option")
 
     default_build_dir = "build/Release" if args.platform == "windows" else "build/bin"
     build_dir = Path(args.build_dir or default_build_dir)
@@ -622,6 +881,8 @@ def main():
 
     if args.platform == "windows":
         package_windows(args, version, build_dir, out_dir)
+    elif args.platform == "macos":
+        package_macos(args, version, build_dir, out_dir)
     else:
         package_linux(args, version, build_dir, out_dir)
 

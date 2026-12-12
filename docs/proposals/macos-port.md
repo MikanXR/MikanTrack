@@ -85,11 +85,11 @@ These were chosen while drafting and not put to a decision. Each stands until co
 
 These are steps for the maintainer, outside the port's own changes.
 
-- [ ] Add the Developer ID Application certificate and the App Store Connect API key to this repository's Actions secrets. Needed by the release phase.
+- [x] Add the Developer ID Application certificate and the App Store Connect API key to this repository's Actions secrets. Needed by the release phase.
 
 ## What macOS does not have yet
 
-- **Packaging.** `tools/package.py` assembles a Windows zip and a Linux tarball. Nothing builds, signs or notarizes an app bundle.
+- **A release.** The packaging, the signing and the release job are built and a dry run passed. No release carries the macOS zip until a tag is pushed.
 
 ### Dependencies
 
@@ -117,7 +117,7 @@ Each phase lands on `main` and ends with the self-tests passing on Windows, on t
 	- `JoyconDevice` and `JoyconDeviceManager` on IOKit's HID manager
 	- whatever permission macOS asks for before a process reads the controllers, and its place in the IMU stage's access notice
 
-5. **Release.** Done when the macOS job in `release.yml` attaches a signed, notarized and stapled `MikanTrack.app` to a release, and that download opens on a Mac with no Gatekeeper override.
+5. **Release.** Built. A dry run of the macOS job in `release.yml` signed `MikanTrack.app` with the Developer ID under the hardened runtime, had it notarized and stapled, and passed Gatekeeper's check and every self-test from the extracted zip on the runner. Done when a tagged release carries that zip and the download opens on a Mac with no Gatekeeper override.
 	- the macOS branch of `tools/package.py`
 	- the hardened runtime and its entitlements
 	- every bundled library signed

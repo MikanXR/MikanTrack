@@ -163,7 +163,7 @@ python tools/package.py --build-dir build/Release --allow-tracy
 gh workflow run release.yml
 ```
 
-The first writes `dist/MikanTrack_<version>_Win64.zip` from a built tree (`--allow-tracy` because the tree the generation scripts configure carries the profiler, which a real release does not). The second is the release workflow's dry run, which builds and checks the Windows zip and both Linux tarballs and publishes nothing. The release procedure is in [build.md](./build.md).
+The first writes `dist/MikanTrack_<version>_Win64.zip` from a built tree (`--allow-tracy` because the tree the generation scripts configure carries the profiler, which a real release does not). The second is the release workflow's dry run, which builds and checks the Windows zip, the Linux tarball and the macOS zip and publishes nothing. The release procedure is in [build.md](./build.md).
 
 On Linux the release is built inside the steamrt4 container, which needs podman:
 
@@ -176,6 +176,20 @@ tools/steamrt/run.sh python3 tools/package.py --build-dir build/bin --out dist -
 ```
 
 Writes `build-steamrt/dist/MikanTrack_<version>_Linux64.tar.gz`. With `--cuda` it is the release's tarball, which also holds `fetch-nvidia.sh` and `nvidia-runtime.txt`. The first `run.sh` builds the container image. The container's `build`, `deps` and `dist` are folders under `build-steamrt/`.
+
+On macOS:
+
+```
+python3 tools/package.py --build-dir build/bin --allow-tracy
+```
+
+Writes `dist/MikanTrack_<version>_MacArm64.zip`, holding `MikanTrack.app` signed ad hoc. With `MIKAN_CODESIGN_IDENTITY` naming a Developer ID Application identity it is signed for a release, and `--notarize` adds the notarization ([build.md](./build.md)). To run the self-tests from the packaged app:
+
+```
+mkdir dist/smoke
+ditto -x -k dist/MikanTrack_*_MacArm64.zip dist/smoke
+tools/run_selftests.sh dist/smoke
+```
 
 To check the base tarball inside the runtime's Platform image:
 
