@@ -1,6 +1,6 @@
 # Proposal: macOS port
 
-The decisions below are accepted and phases 1 and 2 are in. This document records the goal of the macOS port, the decisions it rests on, the assumptions made while drafting, what each phase delivers, and what is deferred. The build as it stands is described in [build.md](../reference/build.md).
+The decisions below are accepted and phases 1 to 4 are in. This document records the goal of the macOS port, the decisions it rests on, the assumptions made while drafting, what each phase delivers, and what is deferred. The build as it stands is described in [build.md](../reference/build.md).
 
 ## Goal
 
@@ -89,8 +89,6 @@ These are steps for the maintainer, outside the port's own changes.
 
 ## What macOS does not have yet
 
-- **Joy-Con.** `JoyconDevice` and `JoyconDeviceManager` have Win32 and Linux implementations, and stand-ins on macOS that list no controller.
-
 - **Packaging.** `tools/package.py` assembles a Windows zip and a Linux tarball. Nothing builds, signs or notarizes an app bundle.
 
 ### Dependencies
@@ -115,7 +113,7 @@ Each phase lands on `main` and ends with the self-tests passing on Windows, on t
 
 3. **Windowed app.** In. `MikanTrack.app` runs on a Retina display: a USB camera ran the intrinsics wizard, hands and body track at the camera's 30 fps with the video shown, VMC reaches a receiver on the same machine, and the microphone is captured. Apple's OpenGL 4.1 takes the context and the three shaders as they are. What the phase left is in [plan.md](../plan.md), and the thread setting the frame rate needed is in section 42 of `LEARNINGS.md`.
 
-4. **Joy-Con IMU.** Done when both controllers stream at their full rate through the IOKit backend, reconnect while the app runs, and the mounting wizard completes.
+4. **Joy-Con IMU.** In. Both controllers stream at 200 Hz through the IOKit backend, in the test tool and in a two-camera project, and macOS asks for no permission. Two of the phase's checks are open in [plan.md](../plan.md): no controller was seen to reconnect while the app ran, after both dropped on their own 32 minutes into a session, and the mounting wizard accepted the left wrist only.
 	- `JoyconDevice` and `JoyconDeviceManager` on IOKit's HID manager
 	- whatever permission macOS asks for before a process reads the controllers, and its place in the IMU stage's access notice
 

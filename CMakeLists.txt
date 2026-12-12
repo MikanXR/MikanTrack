@@ -487,7 +487,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" AND CMAKE_CXX_COMPILER_VERSION VE
 endif()
 # The Joy-Con backend's transport and enumeration are per platform: the Win32
 # files read the Windows HID API, the Linux files the hidraw nodes, and the Mac
-# files list no controller
+# files IOKit's HID devices
 file(GLOB IMU_JOYCON_SRC   ${ROOT_DIR}/src/Imu/Joycon/*.h   ${ROOT_DIR}/src/Imu/Joycon/*.cpp)
 if(WIN32)
     list(FILTER IMU_JOYCON_SRC EXCLUDE REGEX "(Linux|Mac)\\.cpp$")
@@ -703,6 +703,9 @@ elseif(APPLE)
     target_link_libraries(MikanTrack PRIVATE
         # AVFoundation capture
         ${MIKAN_COMMON_AVFVIDEO_LIBS}
+        # The Joy-Con backend's HID devices
+        "-framework IOKit"
+        "-framework CoreFoundation"
         Threads::Threads
     )
 
