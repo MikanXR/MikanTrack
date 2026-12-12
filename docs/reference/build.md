@@ -145,7 +145,6 @@ On macOS `OnnxSession` also turns off spinning for a session's worker threads (`
 What a macOS build does not do yet:
 
 - CoreML's compiled models are not kept between sessions, so each session compiles the pose model it loads again.
-- The Joy-Con backend lists no controller: `JoyconDeviceMac.cpp` and `JoyconDeviceManagerMac.cpp` are stand-ins for an IOKit backend.
 - The 3D scene's render target is sized in window units, so the scene is soft on a Retina display.
 - A project loaded before macOS has listed the cameras does not open its camera once the list arrives.
 - The Oculus Lipsync SDK is left out, since its macOS library is built for x86_64 alone.
