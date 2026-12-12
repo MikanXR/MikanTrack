@@ -89,7 +89,7 @@ These are steps for the maintainer, outside the port's own changes.
 
 ## What macOS does not have yet
 
-- **Packaging.** `tools/package.py` assembles a Windows zip and a Linux tarball. Nothing builds, signs or notarizes an app bundle.
+- **A release.** The packaging, the signing and the release job are built. No release carries the macOS zip until the secrets above are in place and a tag is pushed.
 
 ### Dependencies
 

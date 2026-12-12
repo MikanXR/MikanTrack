@@ -80,6 +80,16 @@ std::string makeLogFilePath(const std::string& fileName)
 	return fileName;
 }
 
+std::string makeStateFilePath(const std::string& fileName)
+{
+#if defined(__APPLE__)
+	if (isInAppBundle())
+		return (getUserLibraryDirectory("Application Support") / fileName).string();
+#endif
+
+	return fileName;
+}
+
 std::filesystem::path getExportDirectory(const std::string& subfolderName)
 {
 #if defined(__APPLE__)

@@ -217,6 +217,9 @@ bool App::startup()
 	ImGui::CreateContext();
 	ImPlot::CreateContext();
 	ImGuiIO& io= ImGui::GetIO();
+	// ImGui keeps the pointer, so the path outlives this call
+	static const std::string k_layoutFilePath= InstallPaths::makeStateFilePath("imgui.ini");
+	io.IniFilename= k_layoutFilePath.c_str();
 	io.ConfigFlags|= ImGuiConfigFlags_DockingEnable;
 	io.ConfigFlags|= ImGuiConfigFlags_ViewportsEnable;
 	io.ConfigFlags|= ImGuiConfigFlags_NavEnableKeyboard;

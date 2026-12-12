@@ -25,6 +25,11 @@ void enterDataDirectory();
 // directory, or the user's Logs folder for an executable in an application bundle
 std::string makeLogFilePath(const std::string& fileName);
 
+// The path a file of the given name that holds the app's own state is written to, the
+// window layout for one: the name alone, which is the working directory, or the user's
+// Application Support folder for an executable in an application bundle
+std::string makeStateFilePath(const std::string& fileName);
+
 // The folder a file the app writes for the user to open goes in: the given subfolder of the
 // resources folder, or of the user's Caches folder for an executable in an application bundle
 std::filesystem::path getExportDirectory(const std::string& subfolderName);

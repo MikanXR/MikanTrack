@@ -206,10 +206,15 @@ Developer reference lives in [docs/reference/](docs/reference/):
 ## Installing a release
 
 Each [release](https://github.com/MikanXR/MikanTrack/releases) has a Windows zip
-and two Linux tarballs.
+and a Linux tarball, and from the first release cut with the macOS job, a macOS
+zip.
 
 On Windows, unpack `MikanTrack_<version>_Win64.zip` anywhere and run
 `MikanTrack.exe` from the unpacked folder.
+
+On macOS the release needs an Apple silicon Mac on macOS 14 or newer. Unzip
+`MikanTrack_<version>_MacArm64.zip` and open `MikanTrack.app`. It is signed and
+notarized, so it opens with no Gatekeeper override.
 
 On Linux the release needs glibc 2.39 or newer (Ubuntu 24.04 or a distro on its
 base, or a newer one). The tarball holds its files at its root, so unpack
