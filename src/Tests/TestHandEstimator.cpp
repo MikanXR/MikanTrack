@@ -1092,6 +1092,94 @@ static int runHandEstimatorTest(const TestArgs& args)
 		}
 	}
 
+	// -- (o) A lone misreading camera does not set the confidence residual --
+	// The live failure this encodes: of three cameras on a hand, one read it
+	// 40 px off the fit on every other frame it delivered while the other two
+	// stayed within 7 px, and the weighted mean of all three halved the fused
+	// confidence for those frames. With three views the worst is left out of
+	// the residual a confidence is scored on. With two there is no telling
+	// which is wrong, so both count.
+	{
+		const TestCamera cam2= makeCamera(glm::vec3(-0.5f, -0.3f, 0.6f), glm::vec3(0.f));
+		auto runViews= [&](bool bThirdCamera, bool bMisread, HandStateEstimator::UpdateResult& outUpdate) {
+			HandStateEstimator estimator;
+			estimator.configure(config);
+			const HandStateEstimator::Pose truth= truthPose(6);
+			HandStateEstimator::Pose wrong= truth;
+			wrong.palmOrientationWorld=
+				glm::angleAxis(0.5f, glm::normalize(glm::vec3(0.f, 0.f, 1.f))) * wrong.palmOrientationWorld;
+
+			HandStateEstimator::Pose fitted;
+			for (int frame= 0; frame < 10; ++frame)
+			{
+				const double timestampMs= 1000.0 + kFrameMs * frame;
+				const auto points0= projectTruth(truth, skeleton, cam0, 0.f, 0);
+				const auto points1= projectTruth(bMisread && !bThirdCamera ? wrong : truth, skeleton, cam1, 0.f, 1);
+				const auto points2= projectTruth(bMisread ? wrong : truth, skeleton, cam2, 0.f, 2);
+
+				std::vector<HandStateEstimator::Observation> observations= {
+					makeObservation(0, cam0, timestampMs, points0),
+					makeObservation(1, cam1, timestampMs, points1),
+				};
+				if (bMisread && !bThirdCamera)
+					observations[1].confidence= 0.10f;
+				if (bThirdCamera)
+				{
+					observations.push_back(makeObservation(2, cam2, timestampMs, points2));
+					if (bMisread)
+						observations[2].confidence= 0.10f;
+				}
+				outUpdate= estimator.update(eHandSide::Right, observations, timestampMs,
+											frame == 0 ? &truth : nullptr, skeleton, fitted);
+			}
+		};
+
+		HandStateEstimator::UpdateResult threeClean;
+		HandStateEstimator::UpdateResult threeMisread;
+		HandStateEstimator::UpdateResult twoMisread;
+		runViews(true, false, threeClean);
+		runViews(true, true, threeMisread);
+		runViews(false, true, twoMisread);
+
+		MIKAN_LOG_INFO("test-handestimator")
+			<< "(o) three views, one misreading: residual " << threeMisread.residualAfterPx << " px, scored on "
+			<< threeMisread.confidenceResidualPx << " px; three clean: " << threeClean.residualAfterPx
+			<< " and " << threeClean.confidenceResidualPx << " px; two views, one misreading: "
+			<< twoMisread.residualAfterPx << " and " << twoMisread.confidenceResidualPx << " px";
+
+		float misreadViewPx= 0.f;
+		for (const HandStateEstimator::UpdateResult::ViewFit& view : threeMisread.viewFits)
+		{
+			if (view.cameraIndex == 2)
+				misreadViewPx= view.residualPx;
+		}
+		if (threeMisread.viewFits.size() != 3 || misreadViewPx < 10.f || threeMisread.residualAfterPx < 3.f)
+		{
+			MIKAN_LOG_ERROR("test-handestimator")
+				<< "FAILED: (o) fixture: the misreading view must sit far off the fit and raise its mean residual";
+			result= 1;
+		}
+		if (threeMisread.confidenceResidualPx > 0.5f * threeMisread.residualAfterPx)
+		{
+			MIKAN_LOG_ERROR("test-handestimator")
+				<< "FAILED: (o) with three views the misreading one must be left out of the confidence residual";
+			result= 1;
+		}
+		if (threeClean.confidenceResidualPx > threeClean.residualAfterPx + 1e-4f || threeClean.residualAfterPx > 0.5f)
+		{
+			MIKAN_LOG_ERROR("test-handestimator")
+				<< "FAILED: (o) three clean views must score a clean residual either way";
+			result= 1;
+		}
+		if (twoMisread.viewFits.size() != 2 || twoMisread.confidenceResidualPx != twoMisread.residualAfterPx ||
+			twoMisread.residualAfterPx < 1.f)
+		{
+			MIKAN_LOG_ERROR("test-handestimator")
+				<< "FAILED: (o) with two views a disagreement must count in full";
+			result= 1;
+		}
+	}
+
 	if (result == 0)
 		MIKAN_LOG_INFO("test-handestimator") << "All hand-estimator checks passed";
 

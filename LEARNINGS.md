@@ -781,6 +781,22 @@ A three-camera take of elbow lifts left both elbows at shoulder height after the
 
 - Not covered: the dead-reckon path picks by continuity alone, and four takes of the TriCameraMonoTest project have solver forearms 90 degrees from the IMU's at the median, where neither the check nor the comparison says anything.
 
+## 44. A fused hand's confidence halved on one camera's misread, and the elbow popped with it
+
+On the take of section 43 the right arm popped while the elbow was steady. The retarget's elbow weight is `clamp(forearm confidence / 0.5, 0, 1)`, the forearm confidence is the fused hand's times the elbow's stability, and the hand's dropped from about 0.55 to 0.2 or 0.3 for 1 to 3 frames at a time, some 5 frames apart. The elbow's own stability held 0.79 to 0.97 throughout. Each drop swung the IK pole from the measured elbow toward the rig's hint.
+
+- The cause was one view. The dump had no residual per camera, so `estimatorViews` was added to the fusion diagnostics. Cameras 0 and 1 sat 4 to 8 px off the fit on every frame. Camera 2 alternated between 10 to 19 px and 36 to 47 px from one of its frames to the next, and each drop began on a fresh camera 2 frame. Fusion already scored that view at 0.10, but the estimator floors a view's confidence at 0.1, a row weight near 0.32, and a 40 px view at that weight adds about 5 px to the weighted mean the confidence is scored on.
+
+- The fix scores the confidence on the mean without the worst view when three or more entered the fit. On the take the right hand's confidence went from 0.46 to 0.59 at the 10th percentile and 0.71 to 0.77 at the median, and the elbow weight's jumps over 0.3 between frames went from 34 to 4 on the right arm and 9 to 4 on the left. Palm position, palm orientation, finger angles and elbow positions are equal to the last bit, since the fit is untouched.
+
+- Weighting the mean by the squared row weight, as the fit's cost does, left 20 of the 33 jumps in simulation.
+
+- The wrist bend check of section 43 reads the same confidence. Over its corpus every switch stayed on its frame except on 2026-11-12_00-18-34, where the right arm gained one and another moved 9 frames earlier, both toward the IMU's forearm (75 and 40 degrees off it to 21). The wrong switch that take had under the margin rule did not come back.
+
+- A recording made before this replays with other checksums on nearly every frame, since the checksum covers the confidence.
+
+- Not done: the misread still pulls the fit a little (camera 1's residual rose from 7 to 11 px on the worst frames), and why camera 2's read of the hand alternates was not looked at.
+
 ## Cross-cutting lessons
 
 1. Measured quality beats reported confidence. Presence scores, model confidences and self-consistent calibration metrics all failed as quality signals. Reprojection residuals, measured jitter and reconstruction-geometry checks did not.

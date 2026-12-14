@@ -986,8 +986,10 @@ void HandFusion::fuse(const std::vector<const CameraFrameResult*>& candidates, d
 		diagCluster.estimatorIterations= clusters[i].estimatorIterations;
 		diagCluster.estimatorResidualBeforePx= clusters[i].estimatorResidualBeforePx;
 		diagCluster.estimatorResidualAfterPx= clusters[i].estimatorResidualAfterPx;
+		diagCluster.estimatorConfidenceResidualPx= clusters[i].estimatorConfidenceResidualPx;
 		diagCluster.estimatorReseeded= clusters[i].estimatorReseeded;
 		diagCluster.estimatorHeldBadFit= clusters[i].estimatorHeldBadFit;
+		diagCluster.estimatorViews= clusters[i].estimatorViews;
 	}
 
 	// Track the solo-side incumbent for the hysteresis above
@@ -1270,8 +1272,10 @@ void HandFusion::applyEstimator(eHandSide side, HandCluster& cluster, TrackedHan
 	cluster.estimatorIterations= update.iterations;
 	cluster.estimatorResidualBeforePx= update.residualBeforePx;
 	cluster.estimatorResidualAfterPx= update.residualAfterPx;
+	cluster.estimatorConfidenceResidualPx= update.confidenceResidualPx;
 	cluster.estimatorReseeded= update.bReseeded;
 	cluster.estimatorHeldBadFit= update.bHeldBadFit;
+	cluster.estimatorViews= update.viewFits;
 
 	// Divergence (or no state and no seed): the classic pose stands this
 	// fuse and the next one reseeds
@@ -1311,7 +1315,8 @@ void HandFusion::applyEstimator(eHandSide side, HandCluster& cluster, TrackedHan
 	}
 	outPose.fingers= streamedAngles;
 
-	// Confidence = presence x measured output stability x fit residual factor
+	// Confidence = presence x measured output stability x fit residual factor,
+	// the residual being the one that leaves a lone misreading camera out
 	// (same shape as the triangulated path's; the estimator gets its own
 	// jitter tracker key so the classic path's tracker history stays intact)
 	if (update.cameraCount > 0)
@@ -1320,7 +1325,7 @@ void HandFusion::applyEstimator(eHandSide side, HandCluster& cluster, TrackedHan
 	const float stability= stabilityFactor(m_estimatorJitterM[sideIndex], m_config.jitterReferenceM);
 	outPose.confidence= std::clamp(
 		maxPresence * stability *
-			residualFactor(update.residualAfterPx, m_config.residualReferencePx),
+			residualFactor(update.confidenceResidualPx, m_config.residualReferencePx),
 		0.f, 1.f);
 
 	// outHand.worldPoints is deliberately LEFT ALONE: it carries the

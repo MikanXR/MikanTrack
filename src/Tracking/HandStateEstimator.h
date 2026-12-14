@@ -200,6 +200,13 @@ public:
 		// (before fitting) and at the solution - the fit's own quality metric
 		float residualBeforePx= 0.f;
 		float residualAfterPx= 0.f;
+		// The residual a confidence is scored on: residualAfterPx with the
+		// worst view left out when three or more entered the fit. One camera
+		// that misreads the hand, against two or more that agree with the
+		// fit, says that camera is wrong and nothing about the pose. Two
+		// views that disagree leave no way to tell which is wrong, so both
+		// count.
+		float confidenceResidualPx= 0.f;
 		// The state was (re)seeded this call (cold start or divergence recovery)
 		bool bReseeded= false;
 		// The fit exceeded the residual guard and the PREVIOUS state was
@@ -208,6 +215,17 @@ public:
 		// The fit pulled the palm depth toward the single view's lift (a side
 		// that has not yet been fitted from two views)
 		bool bDepthAnchored= false;
+		// Each view that entered the fit, in the fit's order: its mean pixel
+		// residual at the solution, the row weight it carried and its age.
+		// residualAfterPx is their mean under those weights.
+		struct ViewFit
+		{
+			int cameraIndex= -1;
+			float residualPx= 0.f;
+			float rowWeight= 0.f;
+			float ageMs= 0.f;
+		};
+		std::vector<ViewFit> viewFits;
 	};
 
 	void configure(const HandStateEstimatorConfig& config);

@@ -118,8 +118,11 @@ struct FusionDiagnostics
 		int estimatorIterations= 0;
 		float estimatorResidualBeforePx= 0.f; // mean px residual at prediction
 		float estimatorResidualAfterPx= 0.f;  // ...and at the solution
+		float estimatorConfidenceResidualPx= 0.f; // ...and what the confidence was scored on
 		bool estimatorReseeded= false;     // state (re)seeded this fuse
 		bool estimatorHeldBadFit= false;   // fit over the guard: previous state streamed
+		// Per view of the fit: its own residual, row weight and age
+		std::vector<HandStateEstimator::UpdateResult::ViewFit> estimatorViews;
 	};
 
 	int totalObservations= 0;
@@ -275,8 +278,10 @@ private:
 		int estimatorIterations= 0;
 		float estimatorResidualBeforePx= 0.f;
 		float estimatorResidualAfterPx= 0.f;
+		float estimatorConfidenceResidualPx= 0.f;
 		bool estimatorReseeded= false;
 		bool estimatorHeldBadFit= false;
+		std::vector<HandStateEstimator::UpdateResult::ViewFit> estimatorViews;
 	};
 
 	// Cost of merging an observation into a cluster (lateral-aware position
