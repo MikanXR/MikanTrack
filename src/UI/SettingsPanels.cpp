@@ -1812,6 +1812,12 @@ void SettingsPanels::drawBodySolveReadout(const TrackingSectionContext& context)
 	if (fused == nullptr)
 		return;
 
+	if (context.fusion->forearmNeededMeters > 0.f)
+	{
+		ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f), locText("trackingPanel.bodyForearmShortFmt"),
+						   std::ceil(context.fusion->forearmNeededMeters * 100.f));
+	}
+
 	for (int sideIndex= 0; sideIndex < 2; ++sideIndex)
 	{
 		const HandPose& pose= fused->poses[sideIndex];
@@ -1841,6 +1847,7 @@ void SettingsPanels::drawBodySolveReadout(const TrackingSectionContext& context)
 			const glm::vec3 elbow= pose.getElbowPositionWorld(context.config->body.forearmLengthMeters);
 			ImGui::Text(locText("oscPanel.elbowFmt"), elbow.x, elbow.y, elbow.z);
 			ImGui::Text(locText("trackingPanel.bodyForearmConfidenceFmt"), pose.forearmConfidence);
+			ImGui::Text(locText("trackingPanel.bodyWristBendFmt"), fused->armSolve[sideIndex].wristBendDegrees);
 		}
 		else
 		{

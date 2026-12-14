@@ -5,6 +5,7 @@
 
 #include "glm/geometric.hpp"
 #include "glm/gtc/quaternion.hpp"
+#include "glm/trigonometric.hpp"
 
 #include "SpaceTransforms.h"
 
@@ -52,6 +53,23 @@ static constexpr float kMaxReachOvershoot= 1.15f;
 // elbow) run 6-17 model frames, so a second is generous cover with the
 // confidence already faded most of the way out by then.
 static constexpr double kMaxDeadReckonMs= 1000.0;
+
+// The wrist bend that takes a held elbow root back. The two roots put the
+// forearm most of a right angle apart, and the palm is measured by the hand
+// pipeline, apart from the body model. A root whose forearm asks the wrist to
+// bend past kMaxWristBendDegrees, where the other root asks for less than
+// kOrdinaryWristBendDegrees, for kWristVetoFrames model frames in a row, is the
+// wrong one. Measured on recording 2026-12-13_14-13-05: a parked root held 108
+// degrees at the median, a correct one 20 to 32, and every switch that put an
+// elbow right landed under 29. A frame whose hand scores under
+// kWristVetoMinHandConfidence does not count, since the palm is weakest there.
+// The ordinary limit is what keeps a misread palm from taking a correct root:
+// on recording 2026-11-12_00-18-34 a hand scoring 0.5 to 0.6 held its palm 105
+// degrees off a root the wrist IMU agreed with, and the other root asked for 45.
+static constexpr float kMaxWristBendDegrees= 75.f;
+static constexpr float kOrdinaryWristBendDegrees= 35.f;
+static constexpr int kWristVetoFrames= 6;
+static constexpr float kWristVetoMinHandConfidence= 0.5f;
 
 // One-euro parameters for the body estimates. Slower than the hand palm
 // (3.0 Hz): these are IK hints refreshed at a fraction of the camera rate, so
@@ -126,6 +144,7 @@ bool BodyPoseSolver::intersectRaySphere(
 	outHit.bNearValid= true;
 	outHit.bFarValid= true;
 	outHit.bClamped= true;
+	outHit.missMeters= glm::length(fromCenter) - sphereRadius;
 	return true;
 }
 
@@ -382,6 +401,12 @@ void BodyPoseSolver::solve(
 		m_lastModelFrameIndex= modelFrameIndex;
 		m_lastModelTimestampMs= fused.timestampMs;
 	}
+	else
+	{
+		// A switch is reported on the one solve that made it
+		for (ArmEstimate& arm : m_arms)
+			arm.bRootSwitched= false;
+	}
 	m_lastSolveTimestampMs= fused.timestampMs;
 
 	applyEstimates(dimensions.forearmLengthMeters, fused);
@@ -467,6 +492,14 @@ void BodyPoseSolver::solveFromObservation(
 			? JointElbowLeft : JointElbowRight];
 		ArmEstimate& arm= m_arms[sideIndex];
 
+		// The wrist veto's run and the solve's measurements belong to the path
+		// that reaches a root choice. Every other path leaves them cleared.
+		const int heldWristVetoFrames= arm.wristVetoFrames;
+		arm.wristVetoFrames= 0;
+		arm.wristBendDegrees= 0.f;
+		arm.forearmReachShortfallMeters= 0.f;
+		arm.bRootSwitched= false;
+
 		const HandPose& pose= fused.poses[sideIndex];
 		if (!pose.tracked || !pose.hasWorldPose)
 		{
@@ -479,6 +512,14 @@ void BodyPoseSolver::solveFromObservation(
 
 		const glm::vec3 wristWorld= pose.getWristPositionWorld();
 		const float forearmLength= dimensions.forearmLengthMeters;
+
+		// The bend an elbow asks of the wrist: the angle between the palm's
+		// forward axis and the forearm that elbow gives
+		const glm::vec3 palmForward= pose.palmOrientationWorld * glm::vec3(1.f, 0.f, 0.f);
+		auto wristBendDegrees= [&](const glm::vec3& elbow) {
+			const glm::vec3 forearmForward= glm::normalize(wristWorld - elbow);
+			return glm::degrees(std::acos(std::clamp(glm::dot(palmForward, forearmForward), -1.f, 1.f)));
+		};
 
 		// -- Elbow occluded: dead-reckon on the bone circle --
 		// One hand passing in front of the other elbow is routine on this rig,
@@ -515,6 +556,7 @@ void BodyPoseSolver::solveFromObservation(
 			arm.forearmDirRawWorld= rawDir;
 			arm.forearmDirWorld= glm::dot(filteredDir, filteredDir) > 1e-8f
 				? glm::normalize(filteredDir) : rawDir;
+			arm.wristBendDegrees= wristBendDegrees(elbowWorld);
 
 			// Confidence decays with the gap and deliberately does NOT include
 			// the jitter tracker: a dead-reckoned elbow is smooth by
@@ -529,6 +571,16 @@ void BodyPoseSolver::solveFromObservation(
 		arm.deadReckonMs= 0.0;
 
 		const glm::vec3 elbowRay= pixelRay(elbowIndex);
+
+		// The elbow is one forearm from the wrist, so a ray that passes further
+		// from the wrist than that has no elbow on it, whatever the shoulder
+		// says. The miss is reported: it is the forearm length being too short
+		// for the landmarks, seen directly.
+		RaySphereHit forearmReach;
+		const bool bForearmReachValid=
+			intersectRaySphere(cameraPos, elbowRay, wristWorld, forearmLength, forearmReach);
+		if (bForearmReachValid)
+			arm.forearmReachShortfallMeters= forearmReach.missMeters;
 
 		glm::vec3 candidates[2];
 		int candidateCount= 0;
@@ -560,8 +612,8 @@ void BodyPoseSolver::solveFromObservation(
 			// No shoulder to close the chain: fall back to the elbow one
 			// forearm from the wrist along the ray, which fixes the forearm
 			// but leaves the upper arm unconstrained
-			RaySphereHit hit;
-			if (!intersectRaySphere(cameraPos, elbowRay, wristWorld, forearmLength, hit))
+			const RaySphereHit& hit= forearmReach;
+			if (!bForearmReachValid)
 			{
 				// Degenerate geometry (the ray behind the camera, or straight
 				// through the wrist). With no model 3D to fall back on, this
@@ -601,8 +653,11 @@ void BodyPoseSolver::solveFromObservation(
 		// root for 7 consecutive model frames by 15-36 mm, and an override
 		// gated on any margin large enough to fire there also fires on the
 		// runs where the ray is correct. Their margins and their absolute fits
-		// overlap, so there is nothing to threshold on. Anything that takes a
-		// wrong root back has to come from a source other than this ray.
+		// overlap, so there is nothing to threshold on. What takes a wrong root
+		// back is the wrist: the palm is measured apart from this ray, and a
+		// held root that asks for a wrist bend no wrist makes, frame after
+		// frame, while the other root asks for an ordinary one, gives way to
+		// the other.
 		int chosen= 0;
 		if (candidateCount > 1)
 		{
@@ -611,6 +666,27 @@ void BodyPoseSolver::solveFromObservation(
 				const glm::vec3 predicted= wristWorld + arm.forearmDirRawWorld * forearmLength;
 				chosen= glm::length(candidates[0] - predicted) <= glm::length(candidates[1] - predicted)
 					? 0 : 1;
+
+				const int other= 1 - chosen;
+				const float chosenBend= wristBendDegrees(candidates[chosen]);
+				const bool bWristImpossible=
+					pose.confidence >= kWristVetoMinHandConfidence &&
+					chosenBend > kMaxWristBendDegrees &&
+					wristBendDegrees(candidates[other]) < kOrdinaryWristBendDegrees;
+				if (bWristImpossible)
+				{
+					arm.wristVetoFrames= heldWristVetoFrames + 1;
+					if (arm.wristVetoFrames >= kWristVetoFrames)
+					{
+						// The jump is a decision and not noise, so the jitter
+						// history restarts. The direction filter keeps running,
+						// which eases the published forearm onto the new root.
+						chosen= other;
+						arm.wristVetoFrames= 0;
+						arm.bRootSwitched= true;
+						tracker.invalidate();
+					}
+				}
 			}
 			else if (arm.bHasShoulder && dimensions.bHasElbowSeed[sideIndex])
 			{
@@ -625,6 +701,7 @@ void BodyPoseSolver::solveFromObservation(
 			}
 		}
 		const glm::vec3 elbowWorld= candidates[chosen];
+		arm.wristBendDegrees= wristBendDegrees(elbowWorld);
 
 		const float stability= tracker.update(elbowWorld, dtSeconds, kAccelReference);
 
@@ -724,6 +801,11 @@ void BodyPoseSolver::applyEstimates(float forearmLengthMeters, TrackingFrameResu
 	{
 		HandPose& pose= fused.poses[sideIndex];
 		const ArmEstimate& arm= m_arms[sideIndex];
+
+		TrackingFrameResult::ArmSolveDiagnostics& diagnostics= fused.armSolve[sideIndex];
+		diagnostics.wristBendDegrees= arm.wristBendDegrees;
+		diagnostics.forearmReachShortfallMeters= arm.forearmReachShortfallMeters;
+		diagnostics.bRootSwitched= arm.bRootSwitched;
 
 		// The shoulder is torso-fixed and no longer needs a tracked hand
 		if (arm.bHasShoulder)

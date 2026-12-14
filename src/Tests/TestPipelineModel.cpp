@@ -195,6 +195,7 @@ std::vector<Fault> makeFaults()
 			 }
 		 }},
 		{"no camera frames", [](Inputs& in) { in.path= Inputs::ePath::Idle; }},
+		{"forearm too short", [](Inputs& in) { in.bodyForearmNeededMeters= 0.25f; }},
 		{"imu disconnected", [](Inputs& in) { in.imu[0].bConnected= in.imu[1].bConnected= false; }},
 		{"one imu disconnected", [](Inputs& in) { in.imu[1].bConnected= false; }},
 		{"imu uncalibrated", [](Inputs& in) { in.imu[0].bCalibrated= false; }},
@@ -373,6 +374,13 @@ static int runPipelineModelTest(const TestArgs&)
 				  stateOf(dual, id(S::BodySolver)) == eStageState::Inactive &&
 				  stateOf(dual, id(S::Fusion)) == eStageState::Running,
 			  "(c) dual: IMU and body solver inactive, fusion running");
+
+		Inputs shortForearm= makeHealthy(false, 3, true, 2);
+		shortForearm.bodyForearmNeededMeters= 0.25f;
+		check(stateOf(shortForearm, id(S::BodySolver)) == eStageState::Degraded &&
+				  valueOf(shortForearm, id(S::BodySolver)) == "pipeline.valForearmShort" &&
+				  reasonOf(shortForearm, id(S::BodySolver)) == "pipeline.whyBodyForearmShortFmt",
+			  "(c) tri: an elbow out of the forearm's reach degrades the body solver, naming the length");
 	}
 
 	// (d) No extrinsics: the fault shows from capture to output, with the

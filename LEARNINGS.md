@@ -761,6 +761,26 @@ Decided: on macOS `OnnxSession` turns spinning off for every session and leaves 
 
 Learned: a model timed alone answers a different question from the same model in the loop, and here the two answers pointed in opposite directions. The setting was chosen by the loop.
 
+## 43. A wrong elbow root is taken back by the wrist, and a forearm length too short is what parks it
+
+A three-camera take of elbow lifts left both elbows at shoulder height after the arms came down. The cause was the lengths: `body.forearmLengthMeters` was 0.195 m, the elbow-to-controller radius the mounting wizard had written over it, and the shoulder width was 0.30 m. During a lift the elbow's ray passed up to 0.23 and 0.25 m from the wrist, outside the forearm's reach, on a quarter to a third of the model frames. The pick then slid around the bone circle to the other root, and continuity held it there. `--replay-elbow-roots` was built to read this over a recording.
+
+- The lengths alone: of eleven header-patched copies of the take with a forearm of 0.25 m or more and a shoulder width of 0.30 to 0.37 m, six left neither elbow parked and five left one. So better lengths remove most of it, and nothing in the solver took a wrong root back.
+
+- The wrist as the arbiter: section 18 found the elbow ray cannot overrule continuity and said the evidence had to come from elsewhere. The fused palm is that evidence. A parked root asked the wrist for 108 degrees at the median. A correct root asked for 20 to 32, with a maximum of 76 on one arm. The check that shipped: the held root over 75 degrees, the other root under 35, the hand at 0.5 confidence or more, for 6 model frames.
+
+- The corpus, 14 recordings and 5 header-patched copies of the take: 16 switches, every one of which lowered an elbow parked near shoulder height, by 12 to 39 cm. The one on a take with IMU forearms took the solver's forearm from 47 to 21 degrees off the IMU's. On the take itself the frames over 75 degrees went from 252 and 76 to 31 and 15. A recording where the check never fired replayed with body output equal to the build without it.
+
+- Section 18's take: on 2026-08-16_02-32-33 the right elbow sat 5 to 11 cm above its shoulder for some 140 frames with the elbows down in the footage, the stretch the ray override could not fix. The check lowers it twice, by 24 and 39 cm. After the first the same slide carries it back up within 20 frames, and the second holds.
+
+- A margin was not enough: the first rule asked the other root for 25 degrees less than the held one. On 2026-11-12_00-18-34 a left hand scoring 0.5 to 0.6 held its palm 105 degrees off a root the wrist IMU agreed with to 32 degrees, for about 50 frames, and the other root asked for 45. The margin rule switched to it, 99 degrees off the IMU, and switched back 145 frames later. A misread palm can call any root impossible. It rarely calls the other one ordinary, and asking the other root for under 35 degrees removed that switch and kept the rest. A confidence bar of 0.65 also removed it, along with the take's one good switch at 0.56.
+
+- Rejected, holding the pick while the ray is out of reach: it adds 3 to 5 elbow jumps over 6 cm per arm on the copies with correct lengths, where the ray grazes the reach sphere in ordinary motion.
+
+- The reach shortfall is the direct reading of a forearm too short, and the Body solver stage warns on it. It names a floor and not the length: on the take it asked for 0.23 and 0.245 m against a real 0.26. Over the corpus the warning shows on the three takes recorded at 0.169 and 0.195 m and on none at 0.20 m or more.
+
+- Not covered: the dead-reckon path picks by continuity alone, and four takes of the TriCameraMonoTest project have solver forearms 90 degrees from the IMU's at the median, where neither the check nor the comparison says anything.
+
 ## Cross-cutting lessons
 
 1. Measured quality beats reported confidence. Presence scores, model confidences and self-consistent calibration metrics all failed as quality signals. Reprojection residuals, measured jitter and reconstruction-geometry checks did not.
