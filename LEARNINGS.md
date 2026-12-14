@@ -795,7 +795,29 @@ On the take of section 43 the right arm popped while the elbow was steady. The r
 
 - A recording made before this replays with other checksums on nearly every frame, since the checksum covers the confidence.
 
-- Not done: the misread still pulls the fit a little (camera 1's residual rose from 7 to 11 px on the worst frames), and why camera 2's read of the hand alternates was not looked at.
+- Not done: the misread still pulls the fit a little (camera 1's residual rose from 7 to 11 px on the worst frames). Why camera 2's read alternates is section 45.
+
+## 45. A hand with the thumb hidden is read mirrored on every other frame, and the crop is what alternates
+
+Camera 2's misreads of section 44 are the hand model reading the right hand as a left one. On the 24 frames where its view sat over 25 px off the fit, the knuckles wind the other way in the image (the cross of wrist to index knuckle with wrist to pinky knuckle changes sign), the model points' palm normal turns round, and the raw handedness, recovered from the 0.7 and 0.3 smoothing of the recorded score, is 0.02 to 0.2 against 0.97 on the other frames. The wrist and the middle finger move under 20 px between the two reads and the thumb, index and pinky move 50 to 65 px. No other frame of that hand on that camera winds the other way.
+
+- The view is the cause of the doubt. Camera 2 sees the back of the flat hand from the side with the thumb behind the palm, so four fingers and no thumb are in the picture and either edge can be the thumb's.
+
+- The crop is the cause of the alternation. A tracked slot's crop comes from its last landmarks, turned so wrist to middle knuckle points up. The mirrored read puts that direction 17 degrees round from the other read's (31 against 13.5 degrees at the median over one run), so the next crop is turned by that much. `--replay-hands` gained `lag=<n>`, which takes each crop from the landmarks n of the camera's frames back. On the stored frames the unchanged crop reproduces the recording (0.39 px p50, 21 of the 24 mirrored). With the crop from two frames back, the other read of the pair, 22 of the 24 read the right way round and the frames between them read mirrored. The picture is the same and the read follows the crop, so the two reads feed each other: the crop from a right read gives a mirrored one and the crop from a mirrored read gives a right one. The longest run is 16 of the camera's frames.
+
+- Downstream the mirrored read keeps the slot's side, which needs 15 contradictions in a row to change, and its smoothed handedness only falls to about 0.5, so it enters fusion as a right hand at a low side vote.
+
+- Camera 1's left hand winds the other way on 5 frames at the start of the take, not looked at. Cameras 0 and 2 never do on the left hand, and cameras 0 and 1 never do on the right.
+
+- The pipeline now drops such a read. `HandTrackingPipeline::isMirroredRead` is true when the read alone names the other hand and its knuckles wind the other way from the slot's last kept landmarks. A hand turning over changes the winding and keeps its name, and a slot on the wrong side changes neither between reads. A dropped read is not published, does not become the next crop and does not enter the handedness smoothing. After 30 in a row (`mirroredReadMaxRunFrames`) the read is kept, so a slot that began on a mirrored read is not shut out for good.
+
+- A first version let dropped reads count toward the slot's side. The crop then stood still, every read of a run came back mirrored, the side changed after its 15 contradictions and the mirrored hand was published from there on.
+
+- `--replay-hands-mirror` runs the whole pipeline over a camera's stored frames with the reads kept and dropped. It has no search hints, so it loses the hand where the live pipeline did not. On camera 2 the right hand's winding changed between published reads 22 times with the reads kept and twice with 26 dropped. One of the two is a read that kept the hand's name on turned knuckles, which the rule does not cover.
+
+- The recorded take cannot show the change, since its landmarks are the pipeline's output. With camera 2's hand removed from the recording on every frame of each mirrored run (46 hand entries), the right hand stayed tracked on all 807 frames, the fit's largest residual went from 19.6 to 11.2 px, the elbow weight's jumps over 0.3 went from 4 to 0, and two wrist check switches moved by 2 frames.
+
+- Not done: the camera gives no view of the hand through a run. A second pass of the model on a turned crop would keep it.
 
 ## Cross-cutting lessons
 

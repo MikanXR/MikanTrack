@@ -44,6 +44,14 @@ struct HandTrackingPipelineConfig
 	float slotDedupeIouThreshold= 0.3f; // palm detection vs active slot IoU
 	int handednessSwitchFrames= 15;     // consecutive contradictions before a slot flips side
 
+	// A tracked slot's read that names the other hand with its knuckles wound
+	// the other way round is the hand model's mirror of the hand. It is not
+	// published, does not become the next crop and does not count toward the
+	// slot's side. After this many in a row the read is kept instead, so a
+	// slot that began on a mirrored read is not shut out for good.
+	bool dropMirroredReads= true;
+	int mirroredReadMaxRunFrames= 30;
+
 	// Duplicate-slot guard: after a clap/overlap both slots can end up
 	// tracking the SAME physical hand (their landmark ROIs converge), which
 	// blocks the free slot the separated hand needs. Sustained near-identical
@@ -184,6 +192,18 @@ public:
 	// for the --test-fusion self test.
 	static int preferredSlotOrder(float rightProbA, float presenceA, float rightProbB, float presenceB);
 
+	// True when a read is the mirror of the hand its slot tracks: the read
+	// alone names the other hand, and the index and pinky knuckles lie on
+	// swapped sides of the wrist against the slot's last kept landmarks. A
+	// hand turning over changes the winding and keeps its name, and a slot
+	// labelled the wrong side changes neither from one read to the next.
+	static bool isMirroredRead(const std::array<glm::vec3, HAND_LANDMARK_COUNT>& keptImagePoints,
+							   const std::array<glm::vec3, HAND_LANDMARK_COUNT>& readImagePoints,
+							   eHandSide slotSide, float readRightProb);
+
+	// Reads dropped as mirrored since startup
+	int getMirroredReadsDropped() const { return m_mirroredReadsDropped; }
+
 	// Queues search hints for the next process() call, replacing any queued
 	// (same thread as process; hints landing on an already-tracked hand are
 	// ignored). bodyHandBoxes: with body hints, the boxes of both whole-body
@@ -267,9 +287,16 @@ private:
 		eHandSide side= eHandSide::Left;
 		int sideContradictionFrames= 0;
 
+		// this frame's read was the hand's mirror: the landmarks are the last
+		// kept ones and the slot is not published
+		bool bReadDropped= false;
+		int droppedReadRun= 0;
+
 		void deactivate()
 		{
 			active= false;
+			bReadDropped= false;
+			droppedReadRun= 0;
 			hasPendingDetection= false;
 			bSeededFromHint= false;
 			bSeededFromBody= false;
@@ -298,6 +325,7 @@ private:
 	HandLandmarkModel m_handLandmarkModel;
 
 	std::array<HandSlot, 2> m_slots;
+	int m_mirroredReadsDropped= 0;
 
 	int64_t m_frameIndex= -1;
 	int m_framesSinceDetector= 0;

@@ -169,6 +169,31 @@ static int runSeedingTest(const TestArgs& args)
 	check(HandTrackingPipeline::chooseSlotToEvict({onLeftHand, onTheWall}, {0.9f, 0.9f}, {}) == -1,
 		  "no whole-body hand to judge by -> none gives way");
 
+	// -- The mirrored read: the other hand's name on knuckles wound the other way --
+	{
+		// Wrist, index knuckle and pinky knuckle, the three points the check reads
+		auto makeHand= [](const glm::vec2& wrist, const glm::vec2& indexKnuckle, const glm::vec2& pinkyKnuckle) {
+			std::array<glm::vec3, HAND_LANDMARK_COUNT> points{};
+			points[0]= glm::vec3(wrist, 0.f);
+			points[5]= glm::vec3(indexKnuckle, 0.f);
+			points[17]= glm::vec3(pinkyKnuckle, 0.f);
+			return points;
+		};
+		const auto kept= makeHand(glm::vec2(620.f, 475.f), glm::vec2(670.f, 470.f), glm::vec2(655.f, 510.f));
+		const auto moved= makeHand(glm::vec2(624.f, 470.f), glm::vec2(675.f, 468.f), glm::vec2(658.f, 507.f));
+		const auto mirrored= makeHand(glm::vec2(622.f, 474.f), glm::vec2(657.f, 512.f), glm::vec2(672.f, 472.f));
+
+		check(HandTrackingPipeline::isMirroredRead(kept, mirrored, eHandSide::Right, 0.1f),
+			  "the other hand's name on swapped knuckles is a mirrored read");
+		check(!HandTrackingPipeline::isMirroredRead(kept, mirrored, eHandSide::Right, 0.9f),
+			  "swapped knuckles under the slot's own name are a hand turning over");
+		check(!HandTrackingPipeline::isMirroredRead(kept, moved, eHandSide::Right, 0.1f),
+			  "the other hand's name on the same winding is a slot on the wrong side");
+		check(!HandTrackingPipeline::isMirroredRead(kept, moved, eHandSide::Right, 0.9f), "an ordinary read is kept");
+		check(HandTrackingPipeline::isMirroredRead(kept, mirrored, eHandSide::Left, 0.9f),
+			  "and the same for a left slot read as a right hand");
+	}
+
 	// -- The backoff: a place the hand model turned a body seed down -----
 	{
 		const HandBox place{glm::vec2(40.f, 600.f), glm::vec2(140.f, 700.f)};
