@@ -327,6 +327,8 @@ StageStatus computeBodySolver(const Inputs& in)
 	const int shoulders= (in.hands[0].bShoulder ? 1 : 0) + (in.hands[1].bShoulder ? 1 : 0);
 	if (!camera.bBodyValid && shoulders == 0 && !in.bHeadValid)
 		return running(text("valNoPerson"));
+	if (in.bodyForearmNeededMeters > 0.f)
+		return degraded(text("valForearmShort"), text("whyBodyForearmShortFmt", in.bodyForearmNeededMeters * 100.f));
 	const bool bImuForearms= in.bImuEnabled && (in.imu[0].bOrientationValid || in.imu[1].bOrientationValid);
 	return running(text("valShouldersFmt", shoulders), bImuForearms ? text("whyBodyImuForearms") : StageText());
 }

@@ -1119,6 +1119,11 @@ void MainWindow::updateFusionReadout()
 		}
 		readout.autoHandScaleFactor= visionThread->getAutoHandScaleFactor();
 	}
+	if (m_shown.fused != nullptr)
+	{
+		readout.forearmNeededMeters=
+			m_forearmReachWatch.update(*m_shown.fused, m_shown.config->body.forearmLengthMeters);
+	}
 	m_fusionReadout= readout;
 }
 
@@ -1952,6 +1957,7 @@ void MainWindow::gatherPipelineInputs()
 		}
 	}
 	in.bHeadValid= fused.head.valid;
+	in.bodyForearmNeededMeters= m_fusionReadout.forearmNeededMeters;
 	in.bImuEnabled= config->imu.enabled;
 	// Access to a controller is the machine's state now, not the frame's
 	if (!bReplay)

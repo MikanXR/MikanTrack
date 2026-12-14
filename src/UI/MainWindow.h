@@ -14,6 +14,7 @@
 #include "CustomPose.h"
 #include "DeviceAccessInstaller.h"
 #include "FaceProfileRunner.h"
+#include "ForearmReachWatch.h"
 #include "Scene3dPanel.h" // SceneGizmos
 #include "SettingsPanels.h" // TrackingPanelState
 #include "VisionThread.h"    // VisionPreviewFrame
@@ -190,6 +191,9 @@ private:
 	// What fusion reported for the shown frame, refilled with it. The
 	// Fusion stage's sections read it in place.
 	FusionReadout m_fusionReadout;
+	// The forearm reach warning over the shown frames, behind the readout's
+	// forearmNeededMeters
+	ForearmReachWatch m_forearmReachWatch;
 	// What the wrist IMUs reported for the shown frame, refilled with it. The
 	// IMU stage's sections read it in place.
 	ImuReadout m_imuReadout;

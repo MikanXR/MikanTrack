@@ -392,27 +392,10 @@ bool MountingWizard::update(float deltaSeconds, const TrackingFrameResult& fused
 						bAnyChange= true;
 					}
 
-					// The curl measured the elbow-to-controller distance as a
-					// by-product. It is the radius the sensor swept, so it runs
-					// slightly short of a true elbow-to-wrist length, but it
-					// beats the fixed default it replaces - and the setting
-					// stays editable either way.
-					float lengthSum= 0.f;
-					int lengthCount= 0;
-					for (int sideIndex= 0; sideIndex < 2; ++sideIndex)
-					{
-						if (m_bAccepted[sideIndex] && capture.sides[sideIndex].bLengthMeasured)
-						{
-							lengthSum+= capture.sides[sideIndex].forearmLengthMeters;
-							lengthCount++;
-						}
-					}
-					if (lengthCount > 0)
-					{
-						m_config->body.forearmLengthMeters= lengthSum / (float)lengthCount;
-						bAnyChange= true;
-					}
-
+					// The curl also measured the radius the sensor swept, which
+					// the review shows. It is elbow to controller, well short
+					// of the elbow-to-wrist length the arm solves use, so it is
+					// not written over the forearm length.
 					if (bAnyChange)
 					{
 						m_config->markDirty();

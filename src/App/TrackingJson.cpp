@@ -147,6 +147,17 @@ json fusionDiagnosticsToJson(const FusionDiagnostics& diagnostics)
 			};
 		}
 
+		json estimatorViews= json::array();
+		for (const HandStateEstimator::UpdateResult::ViewFit& view : cluster.estimatorViews)
+		{
+			estimatorViews.push_back({
+				{"camera", view.cameraIndex},
+				{"residualPx", view.residualPx},
+				{"rowWeight", view.rowWeight},
+				{"ageMs", view.ageMs},
+			});
+		}
+
 		clusters.push_back({
 			{"palmWorld", vec3ToJson(cluster.palmWorld)},
 			{"bestWeight", cluster.bestWeight},
@@ -164,8 +175,10 @@ json fusionDiagnosticsToJson(const FusionDiagnostics& diagnostics)
 			{"estimatorIterations", cluster.estimatorIterations},
 			{"estimatorResidualBeforePx", cluster.estimatorResidualBeforePx},
 			{"estimatorResidualAfterPx", cluster.estimatorResidualAfterPx},
+			{"estimatorConfidenceResidualPx", cluster.estimatorConfidenceResidualPx},
 			{"estimatorReseeded", cluster.estimatorReseeded},
 			{"estimatorHeldBadFit", cluster.estimatorHeldBadFit},
+			{"estimatorViews", estimatorViews},
 			{"affinity", affinity},
 			{"observations", observations},
 		});

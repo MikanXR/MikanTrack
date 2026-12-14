@@ -95,6 +95,14 @@ With a shoulder and a fused wrist known, `solveElbowOnBoneCircle` constructs the
 
 The circle yields up to two candidates, both anatomically valid, so the choice is only which valid arm. Continuity wins outright when there is a held direction, and it predicts from the raw unfiltered forearm direction, never the smoothed one: a lagging predictor inside a discrete decision keeps endorsing the pose the arm has already left, and once the wrong root wins the filter converges onto it. With no history and a known shoulder, an avatar's elbow hint decides when one is configured: `body.elbowSeedPerUpperArm` holds the loaded rig's `elbowHintOffset` over the avatar's upper-arm length per side, `makeBodyDimensions` scales it by the user's upper arm, and the candidate nearest the shoulder plus that offset wins. The seed is written into the config when the avatar loads, so a recording replays with it. Without a seed, the prior is that the elbow trails the wrist relative to the camera. The stored quantity is the forearm direction (wrist to elbow), not the elbow position, so the elbow rides a wrist that updates at full camera rate between model results.
 
+The elbow ray never overrules continuity. The wrist does. The wrist bend a root asks for is the angle between the fused palm's forward axis and that root's forearm, and the palm comes from the hand pipeline, apart from the body model. A held root is given up for the other one after `kWristVetoFrames` (6) model frames in a row on which all of these hold:
+
+- the held root's bend is over `kMaxWristBendDegrees` (75)
+- the other root's bend is under `kOrdinaryWristBendDegrees` (35)
+- the fused hand scores at least `kWristVetoMinHandConfidence` (0.5)
+
+A repeated observation does not count toward the run, and any model frame that fails a condition starts it over. On the switch the elbow's jitter tracker restarts, and the direction filter keeps running, so the published forearm eases onto the new root. The dead-reckon path has no such check.
+
 ### Dead reckoning
 
 An occluded elbow landmark does not drop the arm. `solveElbowNearestTo` re-solves the same bone circle from the still-measured shoulder and wrist and picks the circle point nearest the predicted elbow, closed form (radial projection onto the circle's plane). Re-solving rather than holding the last elbow position is the point: the wrist keeps moving, and a held position would stretch the forearm. Dead reckoning is capped at `kMaxDeadReckonMs` (1000 ms) with confidence decaying linearly over the gap. The jitter tracker is deliberately excluded from a dead-reckoned confidence: an inferred elbow is smooth by construction, and scoring smoothness there would report a confident arm precisely when it is being invented.
@@ -112,6 +120,14 @@ Landmark visibility gates but never scores: `kMinVisibility` (0.5) decides wheth
 - elbow: fused hand confidence times jitter stability, or times the linear dead-reckon decay when inferred
 - shoulder: jitter stability
 - head: jitter stability times the minimum landmark visibility of nose and ears, because a wrong head that holds still is perfectly stable and the landmark scores are the part of that judgement jitter cannot see
+
+The fused result carries the arm solve's diagnostics per side in `TrackingFrameResult::armSolve`:
+
+- `wristBendDegrees`: the bend the published elbow asks of the wrist
+- `forearmReachShortfallMeters`: how far the elbow's ray passes outside the sphere of one forearm about the wrist, zero when the ray reaches it or the elbow is unseen
+- `bRootSwitched`: set on the model frame the wrist bend check moved the elbow to the other root
+
+A shortfall that stays above zero means `forearmLengthMeters` is shorter than the landmarks need. The elbow then cannot sit where the camera sees it, the pick slides around the bone circle during a lift, and it can come to rest on the wrong root. The Body solver stage's readout shows the wrist bend per arm, and warns with the length the landmarks need once a shortfall over 1.5 cm has lasted 300 ms on either arm, for 5 seconds past the last such frame. A ray further out than half the forearm is a landmark off the arm and is not counted. The Pipeline panel shows the stage as degraded over the same span. `ForearmReachWatch` (`src/Tracking/ForearmReachWatch.h`) holds the rule, run over the shown frames on their own timestamps, so a replay warns where live did.
 
 ## Integration and calibration inputs
 
@@ -133,7 +149,7 @@ Cameras with the stage disabled pay nothing. The person detector only fires on c
 
 The solve's lengths come from `BodyConfig` (`src/App/AppConfig.h`), mapped through `makeBodyDimensions` in `AppConfig.cpp` into the `BodyDimensions` struct the solver consumes. One mapping is shared by the live solve, the replay engine, and the replay self-test so they cannot drift apart. Fields:
 
-- `forearmLengthMeters`: shared with the IMU elbow path, and overwritten with a measured value by the IMU mounting wizard's curl stage
+- `forearmLengthMeters`: wrist to elbow, shared with the IMU elbow path. The IMU mounting wizard's curl stage reports the elbow-to-controller radius, which is shorter, and does not write it here.
 - `shoulderWidthMeters`: fixes shoulder depth from the two shoulder rays
 - `upperArmLengthMeters` and `upperArmPerShoulderWidth`: with `bDeriveUpperArmFromShoulderWidth` (default true) the upper arm is `shoulderWidthMeters * upperArmPerShoulderWidth` rather than the stored length, because measuring it directly needs a hard pose and a multiple of a width does not
 - `headWidthMeters`: ear-to-ear width, fixes head depth

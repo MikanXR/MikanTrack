@@ -1,5 +1,6 @@
 #include "TestCommon.h"
 
+#include "ForearmReachWatch.h"
 #include "WholeBodyFaceRatios.h"
 
 // Synthetic tests for BodyPoseSolver. Everything it produces comes from 2D
@@ -92,6 +93,18 @@ void setPoseWithWrist(HandPose& pose, int sideIndex, const glm::vec3& wristWorld
 	pose.palmOrientationWorld= glm::quat(1.f, 0.f, 0.f, 0.f);
 	pose.skeleton.baseInPalm[(int)eFinger::Middle]= glm::vec3(0.04f, 0.f, 0.f);
 	pose.palmPositionWorld= wristWorld + glm::vec3(0.04f, 0.f, 0.f);
+}
+
+// The same pose with the palm's forward axis turned to a given direction, the
+// wrist kept where it was
+void setPalmForward(HandPose& pose, const glm::vec3& wristWorld, const glm::vec3& palmForward)
+{
+	const glm::vec3 xAxis= glm::normalize(palmForward);
+	const glm::vec3 reference= fabsf(xAxis.z) < 0.9f ? glm::vec3(0.f, 0.f, 1.f) : glm::vec3(0.f, 1.f, 0.f);
+	const glm::vec3 yAxis= glm::normalize(glm::cross(reference, xAxis));
+	const glm::vec3 zAxis= glm::cross(xAxis, yAxis);
+	pose.palmOrientationWorld= glm::quat_cast(glm::mat3(xAxis, yAxis, zAxis));
+	pose.palmPositionWorld= wristWorld + xAxis * pose.skeleton.baseInPalm[(int)eFinger::Middle].x;
 }
 
 bool nearlyEqual(const glm::vec3& a, const glm::vec3& b, float tolerance)
@@ -452,6 +465,11 @@ static int runBodyPoseTest(const TestArgs&)
 		BodyPoseSolver solver;
 		int modelFrame= 0;
 		double timestampMs= 1000.0;
+		// The palm lies along the held forearm once that is known, so the wrist
+		// has no objection to the held root and the ray is the only thing
+		// arguing for the other one
+		bool bPalmAlongHeld= false;
+		glm::vec3 palmForward(1.f, 0.f, 0.f);
 		auto step= [&](const glm::vec3& landmarkFrom) {
 			rig.body().modelFrameIndex= ++modelFrame;
 			rig.setLandmark(ePoseLandmark::LEFT_ELBOW, landmarkFrom);
@@ -460,6 +478,8 @@ static int runBodyPoseTest(const TestArgs&)
 			timestampMs+= 64.0;
 			fused.timestampMs= timestampMs;
 			setPoseWithWrist(fused.poses[0], 0, wristWorld, 0.8f);
+			if (bPalmAlongHeld)
+				setPalmForward(fused.poses[0], wristWorld, palmForward);
 			solver.solve(rig.candidates, dims, fused);
 			return fused.poses[0].getElbowPositionWorld(dims.forearmLengthMeters);
 		};
@@ -471,6 +491,8 @@ static int runBodyPoseTest(const TestArgs&)
 		glm::vec3 held(0.f);
 		for (int i= 0; i < 5; ++i)
 			held= step(trueElbowAt(1.1f));
+		palmForward= glm::normalize(wristWorld - held);
+		bPalmAlongHeld= true;
 
 		BodyPoseSolver::BoneCircleHit pair;
 		const bool bPair= BodyPoseSolver::solveElbowOnBoneCircle(
@@ -495,6 +517,290 @@ static int runBodyPoseTest(const TestArgs&)
 			// tracks it around its own side of the circle
 			check(drift > 0.001f, "the held root still follows the ray on its own side");
 		}
+	}
+
+	// (c7) The wrist takes a wrong root back. The elbow ray cannot (c6), but the
+	// palm is measured by the hand pipeline, apart from the body model: a held
+	// root whose forearm asks the wrist for a bend no wrist makes, while the
+	// other root asks for an ordinary one, gives way after a run of model frames.
+	{
+		TestRig rig;
+		glm::vec3 leftShoulder, rightShoulder;
+		placeSymmetricPair(dims.shoulderWidthMeters, 1.10f, -0.2f, leftShoulder, rightShoulder);
+		rig.setLandmark(ePoseLandmark::LEFT_SHOULDER, leftShoulder);
+		rig.setLandmark(ePoseLandmark::RIGHT_SHOULDER, rightShoulder);
+
+		const glm::vec3 wristWorld= leftShoulder + glm::vec3(0.05f, 0.35f, -0.10f);
+		const glm::vec3 axis= glm::normalize(wristWorld - leftShoulder);
+		const glm::vec3 planeX= glm::normalize(glm::cross(glm::vec3(0.f, 0.f, 1.f), axis));
+		const glm::vec3 planeY= glm::cross(axis, planeX);
+		glm::vec3 seedElbow(0.f);
+		BodyPoseSolver::solveElbowNearestTo(
+			leftShoulder, wristWorld, dims.upperArmLengthMeters, dims.forearmLengthMeters,
+			leftShoulder + planeX * cosf(1.1f) + planeY * sinf(1.1f), seedElbow);
+
+		// One arm under one solver. The elbow landmark stays on the held root
+		// throughout, so the ray never argues for the switch.
+		struct Arm
+		{
+			BodyPoseSolver solver;
+			int modelFrame= 0;
+			double timestampMs= 1000.0;
+			TrackingFrameResult fused;
+		};
+		auto step= [&](Arm& arm, const glm::vec3& landmark, const glm::vec3& palmForward, float handConfidence,
+					   bool bNewModelFrame) {
+			if (bNewModelFrame)
+				arm.modelFrame++;
+			rig.body().modelFrameIndex= arm.modelFrame;
+			rig.setLandmark(ePoseLandmark::LEFT_ELBOW, landmark);
+
+			arm.fused= TrackingFrameResult();
+			arm.timestampMs+= bNewModelFrame ? 64.0 : 16.0;
+			arm.fused.timestampMs= arm.timestampMs;
+			setPoseWithWrist(arm.fused.poses[0], 0, wristWorld, handConfidence);
+			setPalmForward(arm.fused.poses[0], wristWorld, palmForward);
+			arm.solver.solve(rig.candidates, dims, arm.fused);
+			return arm.fused.poses[0].getElbowPositionWorld(dims.forearmLengthMeters);
+		};
+
+		// Where the arm settles, and the other point of its circle. The settle
+		// runs under a neutral palm for fewer frames than the check needs, so it
+		// cannot switch.
+		glm::vec3 held(0.f);
+		{
+			Arm probe;
+			for (int i= 0; i < 5; ++i)
+				held= step(probe, seedElbow, glm::vec3(1.f, 0.f, 0.f), 0.8f, true);
+		}
+		BodyPoseSolver::BoneCircleHit pair;
+		const bool bPair= BodyPoseSolver::solveElbowOnBoneCircle(
+			leftShoulder, wristWorld, dims.upperArmLengthMeters, dims.forearmLengthMeters,
+			glm::vec3(0.f), glm::normalize(held), pair);
+		check(bPair && pair.count == 2, "(c7) fixture: the elbow ray admits two circle points");
+		if (bPair && pair.count == 2)
+		{
+			const glm::vec3 other= pair.candidates[1];
+			const glm::vec3 heldForward= glm::normalize(wristWorld - held);
+			const glm::vec3 otherForward= glm::normalize(wristWorld - other);
+			const float rootAngle=
+				glm::degrees(acosf(std::clamp(glm::dot(heldForward, otherForward), -1.f, 1.f)));
+			MIKAN_LOG_INFO("test-bodypose") << "(c7) the two roots' forearms are " << rootAngle << " degrees apart";
+			check(rootAngle > 80.f, "(c7) fixture: the two roots ask for very different wrists");
+
+			// A palm at a given angle from the held forearm, turned toward the
+			// other root's
+			const glm::vec3 towardOther=
+				glm::normalize(otherForward - heldForward * glm::dot(otherForward, heldForward));
+			auto palmAt= [&](float degreesFromHeld) {
+				const float radians= glm::radians(degreesFromHeld);
+				return heldForward * cosf(radians) + towardOther * sinf(radians);
+			};
+			// The palm lies along the other root's forearm: the held root's
+			// wrist is bent by the whole angle between them
+			const glm::vec3 impossiblePalm= otherForward;
+
+			auto settle= [&](Arm& arm) {
+				for (int i= 0; i < 5; ++i)
+					step(arm, held, heldForward, 0.8f, true);
+			};
+
+			// Exactly the run it takes, with repeated observations between the
+			// model frames adding nothing to it
+			{
+				Arm arm;
+				settle(arm);
+				bool bSwitchedEarly= false;
+				for (int i= 0; i < 5; ++i)
+				{
+					step(arm, held, impossiblePalm, 0.8f, true);
+					bSwitchedEarly|= arm.fused.armSolve[0].bRootSwitched;
+				}
+				check(arm.fused.armSolve[0].wristBendDegrees > 75.f,
+					  "(c7) the held root reports the wrist bend it asks for");
+				glm::vec3 elbow(0.f);
+				for (int i= 0; i < 10; ++i)
+				{
+					elbow= step(arm, held, impossiblePalm, 0.8f, false);
+					bSwitchedEarly|= arm.fused.armSolve[0].bRootSwitched;
+				}
+				check(!bSwitchedEarly && glm::length(elbow - held) < 0.02f,
+					  "(c7) one model frame short of the run, the root holds, however often that frame repeats");
+
+				step(arm, held, impossiblePalm, 0.8f, true);
+				check(arm.fused.armSolve[0].bRootSwitched, "(c7) the root switches on the frame that completes the run");
+				step(arm, held, impossiblePalm, 0.8f, false);
+				check(!arm.fused.armSolve[0].bRootSwitched, "(c7) the switch is reported on its own model frame only");
+
+				bool bSwitchedAgain= false;
+				for (int i= 0; i < 20; ++i)
+				{
+					elbow= step(arm, held, impossiblePalm, 0.8f, true);
+					bSwitchedAgain|= arm.fused.armSolve[0].bRootSwitched;
+				}
+				MIKAN_LOG_INFO("test-bodypose")
+					<< "(c7) after the switch the elbow sits " << glm::length(elbow - other) * 1000.f
+					<< " mm from the other root, wrist bend " << arm.fused.armSolve[0].wristBendDegrees << " deg";
+				check(!bSwitchedAgain && glm::length(elbow - other) < 0.02f,
+					  "(c7) the elbow lands on the other root and stays");
+			}
+
+			// A hand too weak to trust its palm does not count
+			{
+				Arm arm;
+				settle(arm);
+				bool bSwitched= false;
+				for (int i= 0; i < 12; ++i)
+				{
+					step(arm, held, impossiblePalm, 0.4f, true);
+					bSwitched|= arm.fused.armSolve[0].bRootSwitched;
+				}
+				check(!bSwitched, "(c7) a low-confidence hand does not take the root");
+			}
+
+			// A wrist bent hard but possibly holds its root
+			{
+				Arm arm;
+				settle(arm);
+				bool bSwitched= false;
+				for (int i= 0; i < 12; ++i)
+				{
+					step(arm, held, palmAt(60.f), 0.8f, true);
+					bSwitched|= arm.fused.armSolve[0].bRootSwitched;
+				}
+				check(!bSwitched, "(c7) a wrist bent 60 degrees does not take the root");
+			}
+
+			// A palm that fits neither root says nothing about which is right
+			{
+				Arm arm;
+				settle(arm);
+				bool bSwitched= false;
+				for (int i= 0; i < 12; ++i)
+				{
+					step(arm, held, -glm::normalize(heldForward + otherForward), 0.8f, true);
+					bSwitched|= arm.fused.armSolve[0].bRootSwitched;
+				}
+				check(!bSwitched, "(c7) a palm that fits neither root does not take the root");
+			}
+
+			// A held root with an impossible wrist keeps the arm when the other
+			// root's wrist is no ordinary one either: a misread palm reads so
+			{
+				Arm arm;
+				settle(arm);
+				bool bSwitched= false;
+				for (int i= 0; i < 12; ++i)
+				{
+					step(arm, held, palmAt(rootAngle + 45.f), 0.8f, true);
+					bSwitched|= arm.fused.armSolve[0].bRootSwitched;
+				}
+				check(!bSwitched, "(c7) a palm 45 degrees off the other root does not take the root");
+			}
+
+			// An interrupted run starts over
+			{
+				Arm arm;
+				settle(arm);
+				bool bSwitched= false;
+				for (int round= 0; round < 3; ++round)
+				{
+					for (int i= 0; i < 5; ++i)
+					{
+						step(arm, held, impossiblePalm, 0.8f, true);
+						bSwitched|= arm.fused.armSolve[0].bRootSwitched;
+					}
+					step(arm, held, heldForward, 0.8f, true);
+				}
+				check(!bSwitched, "(c7) a run broken by one possible frame starts over");
+			}
+		}
+	}
+
+	// (c8) The forearm reach shortfall: how far the elbow ray passes outside
+	// the sphere of one forearm about the wrist. Zero when the ray reaches it,
+	// the gap when it does not, whatever root the arm ends on.
+	{
+		const glm::vec3 elbowSeen(0.30f, 0.05f, 1.05f);
+		const glm::vec3 ray= glm::normalize(elbowSeen);
+		const glm::vec3 across= glm::normalize(glm::cross(ray, glm::vec3(0.f, 1.f, 0.f)));
+
+		auto shortfallAt= [&](float wristFromRay) {
+			TestRig rig;
+			rig.setShoulders(dims.shoulderWidthMeters, 1.10f);
+			rig.body().modelFrameIndex= 1;
+			rig.setLandmark(ePoseLandmark::LEFT_ELBOW, elbowSeen);
+
+			BodyPoseSolver solver;
+			TrackingFrameResult fused;
+			fused.timestampMs= 1000.0;
+			setPoseWithWrist(fused.poses[0], 0, elbowSeen + across * wristFromRay, 0.8f);
+			solver.solve(rig.candidates, dims, fused);
+			return fused.armSolve[0].forearmReachShortfallMeters;
+		};
+
+		check(shortfallAt(dims.forearmLengthMeters - 0.05f) == 0.f, "(c8) a ray within the forearm's reach has no shortfall");
+		const float shortfall= shortfallAt(dims.forearmLengthMeters + 0.05f);
+		MIKAN_LOG_INFO("test-bodypose") << "(c8) a ray 50 mm out of reach reports " << shortfall * 1000.f << " mm";
+		check(fabsf(shortfall - 0.05f) < 1e-3f, "(c8) a ray out of reach reports the gap");
+	}
+
+	// (c9) The forearm reach warning: a shortfall has to last before it warns,
+	// the warning names the length the worst frame needs, and it outlives the
+	// lift that raised it by a few seconds
+	{
+		const float forearm= dims.forearmLengthMeters;
+		ForearmReachWatch watch;
+		double timestampMs= 1000.0;
+		auto step= [&](float leftShortfall, float rightShortfall) {
+			TrackingFrameResult fused;
+			timestampMs+= 33.0;
+			fused.timestampMs= timestampMs;
+			fused.armSolve[0].forearmReachShortfallMeters= leftShortfall;
+			fused.armSolve[1].forearmReachShortfallMeters= rightShortfall;
+			return watch.update(fused, forearm);
+		};
+
+		bool bWarned= false;
+		for (int i= 0; i < 20; ++i)
+			bWarned|= step(0.f, 0.f) > 0.f;
+		for (int i= 0; i < 20; ++i)
+			bWarned|= step(0.01f, 0.f) > 0.f;
+		check(!bWarned, "(c9) no shortfall, or one inside the landmark's noise, raises no warning");
+
+		for (int i= 0; i < 40; ++i)
+			bWarned|= step(0.f, forearm * 0.6f) > 0.f;
+		check(!bWarned, "(c9) a ray far off the arm raises no warning");
+
+		// 9 frames span 264 ms from the first, short of the run
+		for (int i= 0; i < 9; ++i)
+			bWarned|= step(0.03f, 0.f) > 0.f;
+		check(!bWarned, "(c9) a short run raises no warning");
+		step(0.f, 0.f);
+		for (int i= 0; i < 9; ++i)
+			bWarned|= step(0.03f, 0.f) > 0.f;
+		check(!bWarned, "(c9) a broken run starts over");
+
+		float needed= 0.f;
+		for (int i= 0; i < 3; ++i)
+			needed= step(0.05f, 0.f);
+		check(fabsf(needed - (forearm + 0.05f)) < 1e-6f, "(c9) a run that lasts warns with the length its worst frame needs");
+		needed= step(0.02f, 0.04f);
+		check(fabsf(needed - (forearm + 0.05f)) < 1e-6f, "(c9) the warning keeps its peak across both arms");
+
+		// 5 seconds past the last warning frame is 151 frames of 33 ms
+		for (int i= 0; i < 150; ++i)
+			needed= step(0.f, 0.f);
+		check(needed > 0.f, "(c9) the warning outlives the lift");
+		for (int i= 0; i < 3; ++i)
+			needed= step(0.f, 0.f);
+		check(needed == 0.f, "(c9) the warning clears");
+
+		for (int i= 0; i < 12; ++i)
+			needed= step(0.03f, 0.f);
+		check(fabsf(needed - (forearm + 0.03f)) < 1e-6f, "(c9) a later warning starts from its own peak");
+		timestampMs+= 5000.0;
+		check(step(0.03f, 0.f) == 0.f, "(c9) a jump in time starts the watch over");
 	}
 
 	// (d) The shoulder RAY breaks the cold-start tie: the two intersections

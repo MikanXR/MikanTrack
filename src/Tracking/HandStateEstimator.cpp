@@ -682,6 +682,43 @@ HandStateEstimator::UpdateResult HandStateEstimator::update(eHandSide side,
 	if (!evalPixelResiduals(fitted, skeleton, views, residuals))
 		return holdOrDrop();
 	result.residualAfterPx= meanResidualPx(residuals, views);
+	result.viewFits.reserve(views.size());
+	for (size_t viewIndex= 0; viewIndex < views.size(); ++viewIndex)
+	{
+		float sum= 0.f;
+		for (int landmark= 0; landmark < HAND_LANDMARK_COUNT; ++landmark)
+			sum+= glm::length(residuals[viewIndex * HAND_LANDMARK_COUNT + landmark]);
+
+		UpdateResult::ViewFit viewFit;
+		viewFit.cameraIndex= views[viewIndex].observation->cameraIndex;
+		viewFit.residualPx= sum / (float)HAND_LANDMARK_COUNT;
+		viewFit.rowWeight= views[viewIndex].confidenceWeight;
+		viewFit.ageMs= (float)(nowTimestampMs - views[viewIndex].observation->timestampMs);
+		result.viewFits.push_back(viewFit);
+	}
+
+	result.confidenceResidualPx= result.residualAfterPx;
+	if (result.viewFits.size() >= 3)
+	{
+		size_t worst= 0;
+		for (size_t viewIndex= 1; viewIndex < result.viewFits.size(); ++viewIndex)
+		{
+			if (result.viewFits[viewIndex].residualPx > result.viewFits[worst].residualPx)
+				worst= viewIndex;
+		}
+
+		float sum= 0.f;
+		float weightSum= 0.f;
+		for (size_t viewIndex= 0; viewIndex < result.viewFits.size(); ++viewIndex)
+		{
+			if (viewIndex == worst)
+				continue;
+			sum+= result.viewFits[viewIndex].rowWeight * result.viewFits[viewIndex].residualPx;
+			weightSum+= result.viewFits[viewIndex].rowWeight;
+		}
+		if (weightSum > 1e-6f)
+			result.confidenceResidualPx= sum / weightSum;
+	}
 
 	if (result.residualAfterPx > m_config.maxResidualPx)
 		return holdOrDrop();

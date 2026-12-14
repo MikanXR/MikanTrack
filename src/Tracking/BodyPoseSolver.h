@@ -106,6 +106,9 @@ public:
 		bool bNearValid= false;
 		bool bFarValid= false;
 		bool bClamped= false;
+		// When clamped, how far the ray's closest approach sits outside the
+		// sphere. Zero when the ray reaches it.
+		float missMeters= 0.f;
 	};
 	static bool intersectRaySphere(
 		const glm::vec3& rayOrigin, const glm::vec3& rayDir,
@@ -205,6 +208,16 @@ private:
 		// and this both decays its confidence and bounds how long that may
 		// continue (see kMaxDeadReckonMs).
 		double deadReckonMs= 0.0;
+
+		// Consecutive model frames on which the held root asked for a wrist
+		// bend no wrist makes while the other root did not. Continuity cannot
+		// leave a wrong root by itself, and the palm is measured apart from the
+		// body model, so a run of these takes the other root.
+		int wristVetoFrames= 0;
+		// The last model frame's measurements of the solve, for the readouts
+		float wristBendDegrees= 0.f;
+		float forearmReachShortfallMeters= 0.f;
+		bool bRootSwitched= false;
 
 		bool bHasShoulder= false;
 		glm::vec3 shoulderPositionWorld{0.f};

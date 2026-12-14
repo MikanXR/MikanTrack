@@ -761,6 +761,64 @@ Decided: on macOS `OnnxSession` turns spinning off for every session and leaves 
 
 Learned: a model timed alone answers a different question from the same model in the loop, and here the two answers pointed in opposite directions. The setting was chosen by the loop.
 
+## 43. A wrong elbow root is taken back by the wrist, and a forearm length too short is what parks it
+
+A three-camera take of elbow lifts left both elbows at shoulder height after the arms came down. The cause was the lengths: `body.forearmLengthMeters` was 0.195 m, the elbow-to-controller radius the mounting wizard had written over it, and the shoulder width was 0.30 m. During a lift the elbow's ray passed up to 0.23 and 0.25 m from the wrist, outside the forearm's reach, on a quarter to a third of the model frames. The pick then slid around the bone circle to the other root, and continuity held it there. `--replay-elbow-roots` was built to read this over a recording.
+
+- The lengths alone: of eleven header-patched copies of the take with a forearm of 0.25 m or more and a shoulder width of 0.30 to 0.37 m, six left neither elbow parked and five left one. So better lengths remove most of it, and nothing in the solver took a wrong root back.
+
+- The wrist as the arbiter: section 18 found the elbow ray cannot overrule continuity and said the evidence had to come from elsewhere. The fused palm is that evidence. A parked root asked the wrist for 108 degrees at the median. A correct root asked for 20 to 32, with a maximum of 76 on one arm. The check that shipped: the held root over 75 degrees, the other root under 35, the hand at 0.5 confidence or more, for 6 model frames.
+
+- The corpus, 14 recordings and 5 header-patched copies of the take: 16 switches, every one of which lowered an elbow parked near shoulder height, by 12 to 39 cm. The one on a take with IMU forearms took the solver's forearm from 47 to 21 degrees off the IMU's. On the take itself the frames over 75 degrees went from 252 and 76 to 31 and 15. A recording where the check never fired replayed with body output equal to the build without it.
+
+- Section 18's take: on 2026-08-16_02-32-33 the right elbow sat 5 to 11 cm above its shoulder for some 140 frames with the elbows down in the footage, the stretch the ray override could not fix. The check lowers it twice, by 24 and 39 cm. After the first the same slide carries it back up within 20 frames, and the second holds.
+
+- A margin was not enough: the first rule asked the other root for 25 degrees less than the held one. On 2026-11-12_00-18-34 a left hand scoring 0.5 to 0.6 held its palm 105 degrees off a root the wrist IMU agreed with to 32 degrees, for about 50 frames, and the other root asked for 45. The margin rule switched to it, 99 degrees off the IMU, and switched back 145 frames later. A misread palm can call any root impossible. It rarely calls the other one ordinary, and asking the other root for under 35 degrees removed that switch and kept the rest. A confidence bar of 0.65 also removed it, along with the take's one good switch at 0.56.
+
+- Rejected, holding the pick while the ray is out of reach: it adds 3 to 5 elbow jumps over 6 cm per arm on the copies with correct lengths, where the ray grazes the reach sphere in ordinary motion.
+
+- The reach shortfall is the direct reading of a forearm too short, and the Body solver stage warns on it. It names a floor and not the length: on the take it asked for 0.23 and 0.245 m against a real 0.26. Over the corpus the warning shows on the three takes recorded at 0.169 and 0.195 m and on none at 0.20 m or more.
+
+- Not covered: the dead-reckon path picks by continuity alone, and four takes of the TriCameraMonoTest project have solver forearms 90 degrees from the IMU's at the median, where neither the check nor the comparison says anything.
+
+## 44. A fused hand's confidence halved on one camera's misread, and the elbow popped with it
+
+On the take of section 43 the right arm popped while the elbow was steady. The retarget's elbow weight is `clamp(forearm confidence / 0.5, 0, 1)`, the forearm confidence is the fused hand's times the elbow's stability, and the hand's dropped from about 0.55 to 0.2 or 0.3 for 1 to 3 frames at a time, some 5 frames apart. The elbow's own stability held 0.79 to 0.97 throughout. Each drop swung the IK pole from the measured elbow toward the rig's hint.
+
+- The cause was one view. The dump had no residual per camera, so `estimatorViews` was added to the fusion diagnostics. Cameras 0 and 1 sat 4 to 8 px off the fit on every frame. Camera 2 alternated between 10 to 19 px and 36 to 47 px from one of its frames to the next, and each drop began on a fresh camera 2 frame. Fusion already scored that view at 0.10, but the estimator floors a view's confidence at 0.1, a row weight near 0.32, and a 40 px view at that weight adds about 5 px to the weighted mean the confidence is scored on.
+
+- The fix scores the confidence on the mean without the worst view when three or more entered the fit. On the take the right hand's confidence went from 0.46 to 0.59 at the 10th percentile and 0.71 to 0.77 at the median, and the elbow weight's jumps over 0.3 between frames went from 34 to 4 on the right arm and 9 to 4 on the left. Palm position, palm orientation, finger angles and elbow positions are equal to the last bit, since the fit is untouched.
+
+- Weighting the mean by the squared row weight, as the fit's cost does, left 20 of the 33 jumps in simulation.
+
+- The wrist bend check of section 43 reads the same confidence. Over its corpus every switch stayed on its frame except on 2026-11-12_00-18-34, where the right arm gained one and another moved 9 frames earlier, both toward the IMU's forearm (75 and 40 degrees off it to 21). The wrong switch that take had under the margin rule did not come back.
+
+- A recording made before this replays with other checksums on nearly every frame, since the checksum covers the confidence.
+
+- Not done: the misread still pulls the fit a little (camera 1's residual rose from 7 to 11 px on the worst frames). Why camera 2's read alternates is section 45.
+
+## 45. A hand with the thumb hidden is read mirrored on every other frame, and the crop is what alternates
+
+Camera 2's misreads of section 44 are the hand model reading the right hand as a left one. On the 24 frames where its view sat over 25 px off the fit, the knuckles wind the other way in the image (the cross of wrist to index knuckle with wrist to pinky knuckle changes sign), the model points' palm normal turns round, and the raw handedness, recovered from the 0.7 and 0.3 smoothing of the recorded score, is 0.02 to 0.2 against 0.97 on the other frames. The wrist and the middle finger move under 20 px between the two reads and the thumb, index and pinky move 50 to 65 px. No other frame of that hand on that camera winds the other way.
+
+- The view is the cause of the doubt. Camera 2 sees the back of the flat hand from the side with the thumb behind the palm, so four fingers and no thumb are in the picture and either edge can be the thumb's.
+
+- The crop is the cause of the alternation. A tracked slot's crop comes from its last landmarks, turned so wrist to middle knuckle points up. The mirrored read puts that direction 17 degrees round from the other read's (31 against 13.5 degrees at the median over one run), so the next crop is turned by that much. `--replay-hands` gained `lag=<n>`, which takes each crop from the landmarks n of the camera's frames back. On the stored frames the unchanged crop reproduces the recording (0.39 px p50, 21 of the 24 mirrored). With the crop from two frames back, the other read of the pair, 22 of the 24 read the right way round and the frames between them read mirrored. The picture is the same and the read follows the crop, so the two reads feed each other: the crop from a right read gives a mirrored one and the crop from a mirrored read gives a right one. The longest run is 16 of the camera's frames.
+
+- Downstream the mirrored read keeps the slot's side, which needs 15 contradictions in a row to change, and its smoothed handedness only falls to about 0.5, so it enters fusion as a right hand at a low side vote.
+
+- Camera 1's left hand winds the other way on 5 frames at the start of the take, not looked at. Cameras 0 and 2 never do on the left hand, and cameras 0 and 1 never do on the right.
+
+- The pipeline now drops such a read. `HandTrackingPipeline::isMirroredRead` is true when the read alone names the other hand and its knuckles wind the other way from the slot's last kept landmarks. A hand turning over changes the winding and keeps its name, and a slot on the wrong side changes neither between reads. A dropped read is not published, does not become the next crop and does not enter the handedness smoothing. After 30 in a row (`mirroredReadMaxRunFrames`) the read is kept, so a slot that began on a mirrored read is not shut out for good.
+
+- A first version let dropped reads count toward the slot's side. The crop then stood still, every read of a run came back mirrored, the side changed after its 15 contradictions and the mirrored hand was published from there on.
+
+- `--replay-hands-mirror` runs the whole pipeline over a camera's stored frames with the reads kept and dropped. It has no search hints, so it loses the hand where the live pipeline did not. On camera 2 the right hand's winding changed between published reads 22 times with the reads kept and twice with 26 dropped. One of the two is a read that kept the hand's name on turned knuckles, which the rule does not cover.
+
+- The recorded take cannot show the change, since its landmarks are the pipeline's output. With camera 2's hand removed from the recording on every frame of each mirrored run (46 hand entries), the right hand stayed tracked on all 807 frames, the fit's largest residual went from 19.6 to 11.2 px, the elbow weight's jumps over 0.3 went from 4 to 0, and two wrist check switches moved by 2 frames.
+
+- Not done: the camera gives no view of the hand through a run. A second pass of the model on a turned crop would keep it.
+
 ## Cross-cutting lessons
 
 1. Measured quality beats reported confidence. Presence scores, model confidences and self-consistent calibration metrics all failed as quality signals. Reprojection residuals, measured jitter and reconstruction-geometry checks did not.

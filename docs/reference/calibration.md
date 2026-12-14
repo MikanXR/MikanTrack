@@ -139,7 +139,7 @@ The capture is motion-based, and the geometry comes entirely from the IMU:
 
 - Rest: controllers flat on the desk while gyro bias is measured (`requestImuBiasCalibration`). Skippable; the filter estimates bias online except about the vertical axis.
 - Twist: pronation/supination turns the forearm about its long axis and nothing else, so the dominant rotation axis of the window is the forearm axis in the sensor's own frame.
-- Curl: elbow flexion adds a second axis near perpendicular to the first, which fixes the roll a twist alone cannot see. As a by-product the curl measures the elbow-to-controller distance, which overwrites `body.forearmLengthMeters`.
+- Curl: elbow flexion adds a second axis near perpendicular to the first, which fixes the roll a twist alone cannot see. As a by-product the curl measures the elbow-to-controller distance, which the review stage shows. It is shorter than the wrist-to-elbow length in `body.forearmLengthMeters`, and the wizard does not write it there.
 
 Vision decides exactly one bit, which side of the hinge axis the palm is on, a choice between two candidates 180 degrees apart that survives a palm estimate far too noisy to be a mounting. There is deliberately no held pose: earlier versions took the roll and axis sign from vision at a single instant, then from an average over the twist, and both failed because a wrist that does not hold still corrupts the average as thoroughly as one frame (see the `MountingWizard.h` header comment and [LEARNINGS.md](../../LEARNINGS.md)). Each side's capture passes per-gate checks (axis dominance, twist and curl reversal, inter-axis angle, hinge spread, length-fit correlation, palmar source) and a failed side saves nothing. The review stage verifies live: with hands straight in line with the forearms, the wrist bend readout should stay near zero through a forearm twist.
 
@@ -162,4 +162,4 @@ All calibration results live in the active project's `project.json` (`AppConfig`
 - Hand rest pose: `fusedRestAngles.left`/`fusedRestAngles.right`
 - Angle prior: `anglePrior.left`/`anglePrior.right` (`mean`, `precision`)
 - Body: the `body` block (`shoulderWidthMeters`, `headWidthMeters`, `noseForwardMeters`, `upperArmLengthMeters`, `upperArmPerShoulderWidth`, `deriveUpperArmFromShoulderWidth`, `forearmLengthMeters`, and `elbowSeedPerUpperArm`, the loaded avatar's elbow hint per side as a multiple of the upper arm, written on avatar load so a recording replays with the same no-history elbow seed)
-- IMU mounting: `imu.mountingLeft`/`imu.mountingRight` (the `forearmToSensor` quaternions), with the curl-measured forearm length under `body.forearmLengthMeters`
+- IMU mounting: `imu.mountingLeft`/`imu.mountingRight` (the `forearmToSensor` quaternions)

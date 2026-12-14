@@ -458,20 +458,37 @@ void HandTrackingPipeline::runHandLandmarkStage(const cv::Mat& bgrFrame)
 			(slot.bSeededFromBody ? m_seedStats.body.accepted : m_seedStats.accepted)++;
 		slot.bSeededFromHint= false;
 
+		// With the thumb hidden the model reads a hand as either hand, and the
+		// crop a mirrored read gives turns the next read back, so the two
+		// alternate. Keeping the last kept landmarks holds the crop still.
+		const float readRightProb= m_config.flipHandedness ? 1.f - m_handResult.handedness : m_handResult.handedness;
+		slot.bReadDropped= m_config.dropMirroredReads && !bFirstPass && slot.sideInitialized &&
+						   slot.droppedReadRun < m_config.mirroredReadMaxRunFrames &&
+						   isMirroredRead(slot.imagePoints, m_handResult.imagePoints, slot.side, readRightProb);
+
 		slot.hasPendingDetection= false;
 		slot.framesSinceDetection++;
 		slot.presence= m_handResult.confidence;
-		slot.imagePoints= m_handResult.imagePoints;
-		slot.modelPoints= m_handResult.modelPoints;
-		slot.roiBoxMin= m_handResult.handBoxMin;
-		slot.roiBoxMax= m_handResult.handBoxMax;
-		slot.lastRoiDebug= m_handResult.usedRoi;
+		if (slot.bReadDropped)
+		{
+			slot.droppedReadRun++;
+			m_mirroredReadsDropped++;
+		}
+		else
+		{
+			slot.droppedReadRun= 0;
+			slot.imagePoints= m_handResult.imagePoints;
+			slot.modelPoints= m_handResult.modelPoints;
+			slot.roiBoxMin= m_handResult.handBoxMin;
+			slot.roiBoxMax= m_handResult.handBoxMax;
+			slot.lastRoiDebug= m_handResult.usedRoi;
 
-		// smooth the raw handedness score a little for stability
-		slot.handednessScore=
-			slot.sideInitialized
-			? slot.handednessScore * 0.7f + m_handResult.handedness * 0.3f
-			: m_handResult.handedness;
+			// smooth the raw handedness score a little for stability
+			slot.handednessScore=
+				slot.sideInitialized
+				? slot.handednessScore * 0.7f + m_handResult.handedness * 0.3f
+				: m_handResult.handedness;
+		}
 
 		if (slot.presence < m_config.handPresenceThreshold)
 		{
@@ -559,6 +576,23 @@ void HandTrackingPipeline::resolveHandedness(int frameWidth)
 	}
 }
 
+bool HandTrackingPipeline::isMirroredRead(const std::array<glm::vec3, HAND_LANDMARK_COUNT>& keptImagePoints,
+										  const std::array<glm::vec3, HAND_LANDMARK_COUNT>& readImagePoints,
+										  eHandSide slotSide, float readRightProb)
+{
+	const eHandSide readSide= readRightProb > 0.5f ? eHandSide::Right : eHandSide::Left;
+	if (readSide == slotSide)
+		return false;
+
+	// z of the cross of wrist to index knuckle with wrist to pinky knuckle
+	auto winding= [](const std::array<glm::vec3, HAND_LANDMARK_COUNT>& points) -> float {
+		const glm::vec2 toIndex= glm::vec2(points[5]) - glm::vec2(points[0]);
+		const glm::vec2 toPinky= glm::vec2(points[17]) - glm::vec2(points[0]);
+		return toIndex.x * toPinky.y - toIndex.y * toPinky.x;
+	};
+	return winding(keptImagePoints) * winding(readImagePoints) < 0.f;
+}
+
 int HandTrackingPipeline::preferredSlotOrder(float rightProbA, float presenceA, float rightProbB,
 											 float presenceB)
 {
@@ -589,7 +623,7 @@ void HandTrackingPipeline::publishHands(TrackingFrameResult& outResult)
 	{
 		const int slotIndex= order[i];
 		const HandSlot& slot= m_slots[slotIndex];
-		if (!slot.active || !slot.sideInitialized)
+		if (!slot.active || !slot.sideInitialized || slot.bReadDropped)
 			continue;
 
 		eHandSide side= slot.side;

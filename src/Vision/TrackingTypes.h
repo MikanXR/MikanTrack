@@ -360,6 +360,24 @@ struct TrackingFrameResult
 	};
 	HeadPose head;
 
+	// What the body-pose solver measured about its own elbow solve, indexed by
+	// eHandSide. Only ever filled on the fused result. It describes the
+	// solver's arm, which is not the published forearm on a side a wrist IMU
+	// drives.
+	struct ArmSolveDiagnostics
+	{
+		// Angle between the palm's forward axis and the solved forearm
+		float wristBendDegrees= 0.f;
+		// How far the elbow landmark's ray passes beyond a forearm's reach of
+		// the wrist. Zero when the configured forearm length reaches the ray,
+		// and when the elbow is unseen. A value that stays above zero means the
+		// forearm length is too short for the landmarks.
+		float forearmReachShortfallMeters= 0.f;
+		// True on the solve where the wrist bend took the elbow root back
+		bool bRootSwitched= false;
+	};
+	std::array<ArmSolveDiagnostics, 2> armSolve;
+
 	// The raw face sources side by side (the phone face stream, the
 	// microphone's visemes) and the face profile evaluated over them. Only
 	// ever filled on the output result.

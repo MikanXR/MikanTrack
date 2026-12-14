@@ -77,6 +77,11 @@ static int runReplayDumpTool(const TestArgs& args)
 						TrackingJson::vec3ToJson(pose.getElbowPositionWorld(forearmLength));
 					sideJson["forearmConfidence"]= pose.forearmConfidence;
 				}
+				// The solver's own measurements of its elbow solve
+				const TrackingFrameResult::ArmSolveDiagnostics& armSolve= frame.replayedFused.armSolve[sideIndex];
+				sideJson["wristBendDegrees"]= armSolve.wristBendDegrees;
+				sideJson["forearmReachShortfallMeters"]= armSolve.forearmReachShortfallMeters;
+				sideJson["rootSwitched"]= armSolve.bRootSwitched;
 				if (pose.hasShoulder)
 				{
 					sideJson["shoulderPositionWorld"]= TrackingJson::vec3ToJson(pose.shoulderPositionWorld);

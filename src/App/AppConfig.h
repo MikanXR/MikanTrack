@@ -283,8 +283,9 @@ struct BodyConfig
 {
 	// Forearm length, used to place the elbow estimate back along the forearm
 	// direction from the wrist (visualization + IK hint). The direction is
-	// measured; only this length is assumed. The IMU mounting wizard's curl
-	// stage overwrites it with a measured value.
+	// measured; only this length is assumed. It is wrist to elbow in the body
+	// model's landmark space, longer than the elbow-to-controller radius the
+	// IMU mounting wizard's curl stage reports.
 	float forearmLengthMeters= 0.25f;
 	// Elbow-to-shoulder length. Only disambiguates which of the two
 	// ray-sphere elbow solutions is real; it never places a joint by itself.

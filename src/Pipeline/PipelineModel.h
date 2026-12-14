@@ -160,6 +160,9 @@ struct PipelineStatusInputs
 	};
 	Hand hands[2];
 	bool bHeadValid= false;
+	// Above zero while the body solver's elbow rays pass out of the forearm's
+	// reach: the forearm length the landmarks need, meters
+	float bodyForearmNeededMeters= 0.f;
 
 	// Wrist IMUs
 	bool bImuEnabled= false;

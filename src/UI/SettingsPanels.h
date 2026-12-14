@@ -120,6 +120,9 @@ struct FusionReadout
 	float autoHandScaleFactor= 1.f;
 	const FusionDiagnostics* diagnostics= nullptr; // null when none is available
 	const TrackingFrameResult* fused= nullptr;     // the shown fused result
+	// Above zero while the body solver's elbow rays have been passing out of
+	// the forearm's reach: the forearm length the landmarks need, meters
+	float forearmNeededMeters= 0.f;
 	// The shown frame is a replayed one
 	bool bReplay= false;
 };
