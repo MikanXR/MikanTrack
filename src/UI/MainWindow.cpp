@@ -1855,6 +1855,7 @@ void MainWindow::gatherPipelineInputs()
 		{
 			camera.bDeviceOpen= videoCapture->getIsDeviceOpen(cameraIndex);
 			camera.bStreaming= videoCapture->isStreaming(cameraIndex);
+			camera.bStreamFailed= videoCapture->hasStreamFailed(cameraIndex);
 			camera.bHandPipelineReady= std::string(visionThread->getActiveExecutionProvider(cameraIndex)) != "none";
 			camera.bTrackingPaused= !visionThread->isTrackingEnabled(cameraIndex);
 			camera.bBodyModelLoaded=

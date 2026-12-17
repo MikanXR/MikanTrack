@@ -118,6 +118,8 @@ struct PipelineStatusInputs
 	{
 		bool bDeviceOpen= false;
 		bool bStreaming= false;
+		// The stream ended in an error. Live only: a take does not record it.
+		bool bStreamFailed= false;
 		float captureFps= 0.f;
 		// The hand pipeline started (an execution provider is active)
 		bool bHandPipelineReady= false;

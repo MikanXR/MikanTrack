@@ -139,6 +139,10 @@ std::vector<Fault> makeFaults()
 		{"no cameras", [](Inputs& in) { in.cameraCount= 0; }},
 		{"camera device closed", [](Inputs& in) { in.cameras[0].bDeviceOpen= false; }},
 		{"camera stream stopped", [](Inputs& in) { in.cameras[0].bStreaming= false; }},
+		{"camera stream failed", [](Inputs& in) {
+			 in.cameras[0].bStreaming= false;
+			 in.cameras[0].bStreamFailed= true;
+		 }},
 		{"tracking paused", [](Inputs& in) { in.cameras[0].bTrackingPaused= true; }},
 		{"hand pipeline failed", [](Inputs& in) { in.cameras[0].bHandPipelineReady= false; }},
 		{"no intrinsics", [](Inputs& in) {
@@ -412,6 +416,14 @@ static int runPipelineModelTest(const TestArgs&)
 		check(capture.state == eStageState::NotConfigured && capture.reason.key == "pipeline.whyCameraNotStreamingFmt" &&
 				  capture.reason.args[0] == 2.0 && capture.value.args[0] == 2.0 && capture.value.args[1] == 3.0,
 			  "(e) a stopped camera: capture names camera 2 and counts 2 of 3 streaming");
+		check(reasonOf(in, id(S::Camera, 1)) == "pipeline.whyStreamStoppedFmt",
+			  "(e) a stopped camera's own stage says the stream is stopped");
+
+		in.cameras[1].bStreamFailed= true;
+		const StageStatus failed= PipelineModel::computeStatus(in, id(S::Camera, 1));
+		check(failed.state == eStageState::NotConfigured && failed.value.key == "pipeline.valStreamFailed" &&
+				  failed.reason.key == "pipeline.whyStreamFailedFmt" && failed.reason.args[0] == 2.0,
+			  "(e) a failed stream reads apart from a stopped one and names camera 2");
 
 		Inputs away= makeHealthy(false, 3, true, 2);
 		away.hands[0].bTracked= away.hands[1].bTracked= false;

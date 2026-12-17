@@ -151,6 +151,8 @@ StageStatus computeCameraDevice(const Inputs::Camera& camera, int cameraIndex)
 {
 	if (!camera.bDeviceOpen)
 		return notConfigured(text("valNoDevice"), text("whyNoDeviceFmt", cameraIndex + 1));
+	if (camera.bStreamFailed)
+		return notConfigured(text("valStreamFailed"), text("whyStreamFailedFmt", cameraIndex + 1));
 	if (!camera.bStreaming)
 		return notConfigured(text("valStopped"), text("whyStreamStoppedFmt", cameraIndex + 1));
 	return running(text("valFpsFmt", camera.captureFps));

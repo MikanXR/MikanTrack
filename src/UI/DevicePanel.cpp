@@ -241,6 +241,8 @@ DevicePanel::DrawResult DevicePanel::drawCameraSection(int cameraIndex, bool bWi
 				const bool bSelected= i == state.selectedDeviceIndex;
 				const bool bTakenElsewhere= m_videoCapture->isDevicePathOpenElsewhere(m_devicePaths[i], cameraIndex);
 
+				// Two cameras of one model share a friendly name
+				ImGui::PushID(i);
 				ImGui::BeginDisabled(bTakenElsewhere);
 				if (ImGui::Selectable(m_deviceNames[i].c_str(), bSelected) && !bSelected)
 				{
@@ -259,6 +261,7 @@ DevicePanel::DrawResult DevicePanel::drawCameraSection(int cameraIndex, bool bWi
 				ImGui::EndDisabled();
 				if (bSelected)
 					ImGui::SetItemDefaultFocus();
+				ImGui::PopID();
 			}
 			ImGui::EndCombo();
 		}
