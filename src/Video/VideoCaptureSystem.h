@@ -81,6 +81,8 @@ public:
 	bool startStream(int cameraIndex);
 	void stopStream(int cameraIndex);
 	bool isStreaming(int cameraIndex) const;
+	// The open device's stream ended in an error rather than being stopped
+	bool hasStreamFailed(int cameraIndex) const;
 
 	// Event callbacks (always invoked on the main thread, with the camera index)
 	void setDeviceListChangedCallback(std::function<void()> callback) { m_onDeviceListChanged= callback; }

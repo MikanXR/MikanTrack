@@ -489,6 +489,12 @@ bool VideoCaptureSystem::isStreaming(int cameraIndex) const
 	return device != nullptr && device->getVideoStreamingStatus() == eVideoStreamingStatus::started;
 }
 
+bool VideoCaptureSystem::hasStreamFailed(int cameraIndex) const
+{
+	const IUsbVideoDevice* device= getCurrentDevice(cameraIndex);
+	return device != nullptr && device->getVideoStreamingStatus() == eVideoStreamingStatus::failed;
+}
+
 uint64_t VideoCaptureSystem::getDroppedFrameCount(int cameraIndex) const
 {
 	const CameraSlot* slot= getSlot(cameraIndex);
